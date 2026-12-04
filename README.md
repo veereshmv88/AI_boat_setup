@@ -1,4 +1,4 @@
-# TOM AI (Hackathon AI)
+# TOM AI 
 
 **Central AI Engineering Assistant | Local Autonomous Agent | NVIDIA Nemotron**
 
