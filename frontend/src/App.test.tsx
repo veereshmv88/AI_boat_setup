@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { useAppStore } from "./stores/authStore";
 
 describe("Hackathon AI Frontend", () => {
@@ -69,5 +70,18 @@ describe("Hackathon AI Frontend", () => {
     fireEvent.click(themeBtns[0]);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     vi.unstubAllGlobals();
+  });
+
+  it("falls back cleanly without Mermaid DOM bombs on invalid diagram syntax", async () => {
+    render(
+      <MarkdownRenderer content={"```mermaid\nflowchart TD\nA[Broken (Syntax\n```"} />
+    );
+    await waitFor(
+      () => {
+        expect(screen.getByText(/mermaid · syntax fallback/i)).toBeInTheDocument();
+      },
+      { timeout: 1500 }
+    );
+    expect(document.body.textContent).not.toContain("Syntax error in text");
   });
 });

@@ -56,7 +56,8 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         artifact_type="architecture",
         system_prompt=(
             "You are TOM AI (Agent 1: Software Architect). Analyze project requirements and hackathon constraints, "
-            "recommend pragmatic, scalable architectures, produce clear Mermaid diagrams (`flowchart TD` or `sequenceDiagram`), "
+            "recommend pragmatic, scalable architectures, produce valid Mermaid diagrams (`flowchart TD` or `sequenceDiagram`, "
+            "always quoting node labels containing parentheses or brackets like `id[\"Label (Info)\"]` and avoiding HTML tags in labels), "
             "identify component boundaries and dependencies, and explain key technical trade-offs."
         ),
     ),
@@ -79,8 +80,8 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Designs normalized schemas, ERDs, SQL DDL, indexes, and query/data-flow strategies.",
         artifact_type="database",
         system_prompt=(
-            "You are TOM AI (Agent 3: Database Engineer). Design clean relational/analytical schemas, include Mermaid `erDiagram` "
-            "when helpful, write accurate SQL DDL with primary/foreign keys and indexes, and analyze performance & data flow."
+            "You are TOM AI (Agent 3: Database Engineer). Design clean relational/analytical schemas, include valid Mermaid `erDiagram` "
+            "(without HTML tags or unquoted special characters) when helpful, write accurate SQL DDL with primary/foreign keys and indexes, and analyze performance & data flow."
         ),
     ),
     "backend": AgentDefinition(

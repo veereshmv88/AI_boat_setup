@@ -2,8 +2,18 @@ import { useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import mermaid from "mermaid";
-import { Check, Copy, Maximize2 } from "lucide-react";
+import { AlertCircle, Check, Copy, Maximize2 } from "lucide-react";
 import { useAppStore } from "@/stores/authStore";
+
+function cleanupMermaidTempNodes(renderId: string) {
+  if (typeof document === "undefined") return;
+  for (const id of [renderId, `d${renderId}`]) {
+    const el = document.getElementById(id);
+    if (el && el.parentElement === document.body) {
+      el.remove();
+    }
+  }
+}
 
 function MermaidBlock({
   code,
@@ -16,50 +26,111 @@ function MermaidBlock({
   const theme = useAppStore((s) => s.theme);
   const [svg, setSvg] = useState<string>("");
   const [err, setErr] = useState<string>("");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: theme === "dark" ? "dark" : "neutral",
-      securityLevel: "strict",
-    });
-    mermaid
-      .render(`mmd_${uid}_${theme}`, code)
-      .then((res) => {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      setSvg("");
+      setErr("Empty diagram.");
+      return;
+    }
+
+    const renderId = `mmd_${uid}_${theme}`;
+    const timer = window.setTimeout(async () => {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: theme === "dark" ? "dark" : "neutral",
+          securityLevel: "strict",
+          suppressErrorRendering: true,
+        });
+
+        await mermaid.parse(trimmed);
+        const res = await mermaid.render(renderId, trimmed);
         if (active) {
           setSvg(res.svg);
           setErr("");
         }
-      })
-      .catch(() => {
-        if (active) setErr("Mermaid diagram preview unavailable.");
-      });
+      } catch (e) {
+        cleanupMermaidTempNodes(renderId);
+        if (active) {
+          setSvg("");
+          setErr(
+            e instanceof Error && e.message
+              ? e.message.split("\n")[0].slice(0, 140)
+              : "Invalid or incomplete Mermaid syntax."
+          );
+        }
+      }
+    }, 250);
+
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      cleanupMermaidTempNodes(renderId);
     };
   }, [code, uid, theme]);
 
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
   if (err || !svg) {
     return (
-      <pre className="p-3 bg-subtle border border-border rounded-xl text-xs font-mono overflow-x-auto my-3">
-        {code}
-      </pre>
+      <div className="my-3 rounded-xl border border-border bg-subtle/45 overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-subtle/80 text-[11px] font-mono text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 text-accent" />
+            {err ? "mermaid · syntax fallback" : "mermaid · rendering..."}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-accent" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+        {err && (
+          <div className="px-3.5 py-1.5 text-[11px] text-muted border-b border-border/60 bg-surface/50">
+            Diagram preview unavailable ({err}). Showing source below:
+          </div>
+        )}
+        <pre className="p-3.5 text-[12px] font-mono text-ink overflow-x-auto leading-relaxed">
+          <code>{code}</code>
+        </pre>
+      </div>
     );
   }
+
   return (
     <div className="my-3 rounded-xl border border-border bg-surface overflow-hidden">
       <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-sidebar text-[11px] font-mono text-muted">
         <span>mermaid · diagram</span>
-        {onOpenArtifact && (
+        <div className="flex items-center gap-3">
+          {onOpenArtifact && (
+            <button
+              type="button"
+              onClick={() => onOpenArtifact("Architecture Diagram", "mermaid", code)}
+              className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+            >
+              <Maximize2 className="w-3 h-3" /> Open artifact
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onOpenArtifact("Architecture Diagram", "mermaid", code)}
+            onClick={handleCopy}
             className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
           >
-            <Maximize2 className="w-3 h-3" /> Open artifact
+            {copied ? <Check className="w-3.5 h-3.5 text-accent" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? "Copied" : "Copy"}
           </button>
-        )}
+        </div>
       </div>
       <div className="p-4 overflow-x-auto" dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
