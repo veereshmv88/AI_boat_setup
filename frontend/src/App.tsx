@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { useAppStore } from "@/stores/authStore";
+import { applyThemeClass, useAppStore } from "@/stores/authStore";
 import { AppLayout } from "@/layouts/AppLayout";
 import { LoginPage } from "@/pages/LoginPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -24,6 +24,12 @@ function Protected({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const theme = useAppStore((s) => s.theme);
+  useEffect(() => {
+    applyThemeClass(theme);
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

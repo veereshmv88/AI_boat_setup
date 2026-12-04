@@ -29,7 +29,7 @@ BLOCKED_PATTERNS: List[Tuple[str, str]] = [
     (r"(?i)\brm\s+-rf\b", "Recursive forced deletion is blocked."),
     (r"(?i)\btaskkill\s+/f\b", "Forced global taskkill is blocked."),
     (r"(?i)\$env:nvidia_api_key|\bnvapi-", "Accessing API key environment secrets is blocked."),
-    (r"(?i)\.env\b", "Direct shell access to .env secret files is blocked."),
+    (r"(?i)(^|\s|[\\/])\.env(\.local)?(\s|$)", "Direct shell access to .env secret files is blocked."),
     (r"(?i)\bgit\s+push\b", "Automatic remote git push is blocked."),
     (r"(?i)\bgit\s+reset\s+--hard\b", "Destructive git reset --hard is blocked."),
     (r"(?i)(curl|wget|invoke-webrequest|iwr)\b.*\|\s*(iex|sh|bash|powershell)", "Piping remote downloads into a shell is blocked."),

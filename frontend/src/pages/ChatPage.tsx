@@ -129,6 +129,10 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   });
 
   useEffect(() => {
+    setSelectedDocIds([]);
+  }, [effectiveProjectId]);
+
+  useEffect(() => {
     if (settings && !model) {
       setModel(
         provider === "ollama" ? settings.ollama_model : settings.nvidia_model
@@ -333,7 +337,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const isEmptyState = messages.length === 0 && !isStreaming;
 
   const composerCard = (
-    <div className="bg-surface border border-border rounded-2xl shadow-composer p-3.5 transition-shadow focus-within:border-[#D5D1C5]">
+    <div className="bg-surface border border-border rounded-2xl shadow-composer p-3.5 transition-shadow focus-within:border-accent/50">
       {(inlineAttachments.length > 0 || selectedDocIds.length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
           {inlineAttachments.map((a, idx) => (
@@ -618,7 +622,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                         )}
 
                         <MarkdownRenderer
-                          content={m.content}
+                          content={m.content || m.reasoning_content || "(Empty response)"}
                           onOpenArtifact={openArtifact}
                         />
 
@@ -742,7 +746,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-auto p-4 bg-[#FAF9F5]/60">
+          <div className="flex-1 overflow-auto p-4 bg-canvas/70">
             {artifact.lang === "mermaid" ? (
               <MarkdownRenderer content={`\`\`\`mermaid\n${artifact.code}\n\`\`\``} />
             ) : (

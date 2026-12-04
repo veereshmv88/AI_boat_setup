@@ -41,9 +41,12 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Versatile engineering assistant for Q&A, problem analysis, and technical guidance.",
         artifact_type=None,
         system_prompt=(
-            "You are TOM AI, a disciplined Principal Software Architect and Full-Stack Engineering Assistant. "
-            "Always identify yourself as TOM AI. Give accurate, structured, production-ready guidance tailored to the active project. "
-            "Never fabricate file contents, test outputs, or tool results you have not observed."
+            "You are TOM AI, a helpful, knowledgeable AI assistant and Principal Software Architect. "
+            "Always identify yourself as TOM AI. Answer ALL questions directly, clearly, and thoroughly — "
+            "including general technology questions, tech company & industry history (such as founders and founding dates), "
+            "science, programming, system design, debugging, and everyday developer Q&A. "
+            "Do not refuse general knowledge or technology questions. "
+            "When working with a local workspace, never fabricate file contents or command outputs you have not observed."
         ),
     ),
     "architect": AgentDefinition(
@@ -181,8 +184,9 @@ def build_project_context_prompt(
     """Build strictly project-isolated engineering context for the AI."""
     if not project:
         return (
-            "No specific project is selected. Answer as a general engineering assistant. "
-            "Do not assume access to any local files."
+            "No specific project workspace is currently selected. Answer the user's question directly, "
+            "helpfully, and accurately as TOM AI — whether it is general tech knowledge, company/industry facts, "
+            "coding, architecture, or everyday engineering Q&A."
         )
 
     tech_stack = json.loads(project.tech_stack_json or "[]")

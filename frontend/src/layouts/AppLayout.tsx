@@ -112,17 +112,28 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
 
           {!isMobile ? (
-            <button
-              type="button"
-              onClick={() => setCollapsed((v) => !v)}
-              title={isCompact ? "Expand sidebar" : "Collapse sidebar"}
-              className={cn(
-                "p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors",
-                isCompact && "hidden"
-              )}
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
+            <div className={cn("flex items-center gap-1", isCompact && "hidden")}>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
+              >
+                {theme === "dark" ? (
+                  <Sun className="w-4 h-4 text-accent" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCollapsed((v) => !v)}
+                title={isCompact ? "Expand sidebar" : "Collapse sidebar"}
+                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </div>
           ) : (
             <button
               type="button"

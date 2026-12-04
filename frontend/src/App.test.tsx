@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -63,7 +63,11 @@ describe("Hackathon AI Frontend", () => {
     expect(screen.getByRole("link", { name: "Git Activity" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "AI Usage" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Dark mode|Light mode/i })).toBeInTheDocument();
+    const themeBtns = screen.getAllByRole("button", { name: /Dark mode|Light mode/i });
+    expect(themeBtns.length).toBeGreaterThanOrEqual(1);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    fireEvent.click(themeBtns[0]);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
     vi.unstubAllGlobals();
   });
 });
