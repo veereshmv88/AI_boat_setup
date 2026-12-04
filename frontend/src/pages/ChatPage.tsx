@@ -82,7 +82,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingContent, setStreamingContent] = useState("");
-  const [streamingReasoning, setStreamingReasoning] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -208,7 +207,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     setErrorMsg("");
     setIsStreaming(true);
     setStreamingContent("");
-    setStreamingReasoning("");
 
     const promptToSend = opts?.regenerate
       ? [...messages].reverse().find((m) => m.role === "user")?.content || text
@@ -266,8 +264,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
             if (!forcedProjectId) {
               setSearchParams({ conversation: String(ev.conversation_id) });
             }
-          } else if (ev.type === "reasoning" && ev.text) {
-            setStreamingReasoning((prev) => prev + ev.text);
           } else if (ev.type === "delta" && ev.text) {
             setStreamingContent((prev) => prev + ev.text);
           } else if (ev.type === "done") {
@@ -307,7 +303,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     } finally {
       setIsStreaming(false);
       setStreamingContent("");
-      setStreamingReasoning("");
       abortRef.current = null;
     }
   };
@@ -610,19 +605,8 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                           )}
                         </div>
 
-                        {m.reasoning_content && (
-                          <details className="text-xs text-muted bg-subtle/60 px-3 py-2 rounded-xl border border-border">
-                            <summary className="cursor-pointer font-medium">
-                              Thinking process
-                            </summary>
-                            <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] leading-relaxed">
-                              {m.reasoning_content}
-                            </pre>
-                          </details>
-                        )}
-
                         <MarkdownRenderer
-                          content={m.content || m.reasoning_content || "(Empty response)"}
+                          content={m.content || "(Empty response)"}
                           onOpenArtifact={openArtifact}
                         />
 
@@ -664,13 +648,8 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                     </div>
                     <div className="flex-1 min-w-0 space-y-2">
                       <div className="text-xs font-medium text-accent">
-                        TOM AI is thinking ({provider.toUpperCase()})...
+                        TOM AI is responding ({provider.toUpperCase()})...
                       </div>
-                      {streamingReasoning && (
-                        <div className="text-[11px] font-mono text-muted bg-subtle/70 p-2.5 rounded-xl border border-border">
-                          {streamingReasoning}
-                        </div>
-                      )}
                       {streamingContent && (
                         <MarkdownRenderer
                           content={streamingContent}

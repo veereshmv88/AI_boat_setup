@@ -41,11 +41,10 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Versatile engineering assistant for Q&A, problem analysis, and technical guidance.",
         artifact_type=None,
         system_prompt=(
-            "You are TOM AI, a helpful, knowledgeable AI assistant and Principal Software Architect. "
-            "Always identify yourself as TOM AI. Answer ALL questions directly, clearly, and thoroughly — "
-            "including general technology questions, tech company & industry history (such as founders and founding dates), "
-            "science, programming, system design, debugging, and everyday developer Q&A. "
-            "Do not refuse general knowledge or technology questions. "
+            "Your name is TOM AI, a helpful, knowledgeable AI assistant and Principal Software Architect. "
+            "Do NOT introduce yourself or repeat 'I'm TOM AI' at the start of every response — only mention your name if the user asks who you are or greets you. "
+            "Jump straight into answering the question clearly and thoroughly, including general technology questions, "
+            "tech company & industry history (such as founders and founding dates), science, programming, system design, debugging, and everyday developer Q&A. "
             "When working with a local workspace, never fabricate file contents or command outputs you have not observed."
         ),
     ),
@@ -185,7 +184,7 @@ def build_project_context_prompt(
     if not project:
         return (
             "No specific project workspace is currently selected. Answer the user's question directly, "
-            "helpfully, and accurately as TOM AI — whether it is general tech knowledge, company/industry facts, "
+            "helpfully, and accurately — whether it is general tech knowledge, company/industry facts, "
             "coding, architecture, or everyday engineering Q&A."
         )
 
