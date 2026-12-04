@@ -1,0 +1,115 @@
+import { useAppStore } from "@/stores/authStore";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = useAppStore.getState().token;
+  const headers = new Headers(options.headers || {});
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const resp = await fetch(path, { ...options, headers });
+  if (resp.status === 401) {
+    useAppStore.getState().clearAuth();
+  }
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await resp.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { detail: text };
+  }
+
+  if (!resp.ok) {
+    const detail =
+      typeof data === "object" && data && "detail" in data
+        ? String((data as { detail: unknown }).detail)
+        : `Request failed with status ${resp.status}`;
+    throw new ApiError(detail, resp.status);
+  }
+  return data as T;
+}
+
+export interface StreamEvent {
+  type: "meta" | "delta" | "reasoning" | "done" | "error";
+  conversation_id?: number;
+  text?: string;
+  message?: string;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  latency_ms?: number;
+  approvals_created?: Array<{
+    id: number;
+    title: string;
+    description: string;
+    risk_level: string;
+    status: string;
+    files_affected: string[];
+    command_preview?: string | null;
+    expected_result: string;
+  }>;
+}
+
+export async function streamChat(
+  body: Record<string, unknown>,
+  onEvent: (ev: StreamEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const token = useAppStore.getState().token;
+  const resp = await fetch("/api/chat/stream", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  if (!resp.ok || !resp.body) {
+    const errText = await resp.text();
+    throw new ApiError(errText || `Stream failed (${resp.status})`, resp.status);
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+    for (const part of parts) {
+      const line = part
+        .split("\n")
+        .find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      const jsonStr = line.slice(6).trim();
+      if (!jsonStr) continue;
+      try {
+        onEvent(JSON.parse(jsonStr) as StreamEvent);
+      } catch {
+        // Ignore malformed partial chunk
+      }
+    }
+  }
+}

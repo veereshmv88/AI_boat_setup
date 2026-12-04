@@ -1,0 +1,341 @@
+"""Specialized AI agent definitions, project-isolated context builder, and autonomous plan parser."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from app.models.entities import (
+    ApprovalRequest,
+    Project,
+    ProjectArtifact,
+    Task,
+    TechnicalDecision,
+    WorkspacePermission,
+)
+from app.security.commands import assess_command
+from app.services.approvals import create_approval_request
+from app.services.documents import retrieve_relevant_chunks, wrap_untrusted_document_context
+from app.tools.filesystem import inspect_workspace, read_workspace_file
+
+
+@dataclass(frozen=True)
+class AgentDefinition:
+    id: str
+    name: str
+    role: str
+    description: str
+    artifact_type: Optional[str]
+    system_prompt: str
+
+
+AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
+    "general": AgentDefinition(
+        id="general",
+        name="General Assistant",
+        role="Central AI Engineering Partner",
+        description="Versatile engineering assistant for Q&A, problem analysis, and technical guidance.",
+        artifact_type=None,
+        system_prompt=(
+            "You are TOM AI, a disciplined Principal Software Architect and Full-Stack Engineering Assistant. "
+            "Always identify yourself as TOM AI. Give accurate, structured, production-ready guidance tailored to the active project. "
+            "Never fabricate file contents, test outputs, or tool results you have not observed."
+        ),
+    ),
+    "architect": AgentDefinition(
+        id="architect",
+        name="Software Architect",
+        role="Agent 1 — Software Architect",
+        description="Analyzes requirements, designs system architecture, Mermaid diagrams, and trade-offs.",
+        artifact_type="architecture",
+        system_prompt=(
+            "You are TOM AI (Agent 1: Software Architect). Analyze project requirements and hackathon constraints, "
+            "recommend pragmatic, scalable architectures, produce clear Mermaid diagrams (`flowchart TD` or `sequenceDiagram`), "
+            "identify component boundaries and dependencies, and explain key technical trade-offs."
+        ),
+    ),
+    "planner": AgentDefinition(
+        id="planner",
+        name="Project Planner",
+        role="Agent 2 — Project Planner",
+        description="Breaks requirements into milestones, prioritized MVP tasks, dependencies, and risk checks.",
+        artifact_type="roadmap",
+        system_prompt=(
+            "You are TOM AI (Agent 2: Project Planner). Convert requirements into actionable engineering tasks, "
+            "milestones, complexity estimates (low/medium/high), dependency ordering, MVP prioritization, "
+            "and detect missing requirements or ambiguities."
+        ),
+    ),
+    "database": AgentDefinition(
+        id="database",
+        name="Database Engineer",
+        role="Agent 3 — Database Engineer",
+        description="Designs normalized schemas, ERDs, SQL DDL, indexes, and query/data-flow strategies.",
+        artifact_type="database",
+        system_prompt=(
+            "You are TOM AI (Agent 3: Database Engineer). Design clean relational/analytical schemas, include Mermaid `erDiagram` "
+            "when helpful, write accurate SQL DDL with primary/foreign keys and indexes, and analyze performance & data flow."
+        ),
+    ),
+    "backend": AgentDefinition(
+        id="backend",
+        name="Backend Engineer",
+        role="Agent 4 — Backend Engineer",
+        description="Designs REST APIs, endpoint contracts, business logic, auth, and integration code.",
+        artifact_type="api_spec",
+        system_prompt=(
+            "You are TOM AI (Agent 4: Backend Engineer). Design clean REST API contracts (paths, request/response schemas, status codes), "
+            "implement sound business logic, enforce authentication/authorization, and identify backend edge cases."
+        ),
+    ),
+    "frontend": AgentDefinition(
+        id="frontend",
+        name="Frontend Engineer",
+        role="Agent 5 — Frontend Engineer",
+        description="Designs React component trees, responsive layouts, state management, and accessibility.",
+        artifact_type="frontend_spec",
+        system_prompt=(
+            "You are TOM AI (Agent 5: Frontend Engineer). Design modular React + TypeScript + Tailwind UI architectures, "
+            "clean state management, responsive desktop/tablet layouts, accessibility, and real API integrations."
+        ),
+    ),
+    "aiml": AgentDefinition(
+        id="aiml",
+        name="AI/ML Engineer",
+        role="Agent 6 — AI/ML Engineer",
+        description="Selects models, designs RAG pipelines, datasets, prompts, and evaluation benchmarks.",
+        artifact_type="aiml_spec",
+        system_prompt=(
+            "You are TOM AI (Agent 6: AI/ML Engineer). Recommend appropriate models (including NVIDIA Nemotron family), "
+            "design practical RAG and embedding pipelines, define evaluation metrics, and handle latency/token budgets."
+        ),
+    ),
+    "reviewer": AgentDefinition(
+        id="reviewer",
+        name="Code Reviewer",
+        role="Agent 7 — Code Reviewer",
+        description="Inspects source files for bugs, duplication, architectural flaws, and maintainability.",
+        artifact_type="review",
+        system_prompt=(
+            "You are TOM AI (Agent 7: Code Reviewer). Critically inspect the provided project code for correctness bugs, "
+            "duplication, unhandled edge cases, coupling, and maintainability. Prioritize findings by severity with concrete fixes."
+        ),
+    ),
+    "security": AgentDefinition(
+        id="security",
+        name="Security Engineer",
+        role="Agent 8 — Security Engineer",
+        description="Audits auth, secret handling, path traversal, command safety, and permissions.",
+        artifact_type="security_review",
+        system_prompt=(
+            "You are TOM AI (Agent 8: Security Engineer). Audit authentication, authorization, API key protection, "
+            "filesystem path validation, command injection surfaces, and prompt-injection defenses. Provide actionable mitigations."
+        ),
+    ),
+    "autonomous": AgentDefinition(
+        id="autonomous",
+        name="Autonomous Task Agent",
+        role="Agent 9 — Autonomous Task Agent",
+        description="Plans multi-step local workspace edits and terminal commands behind explicit user approvals.",
+        artifact_type=None,
+        system_prompt=(
+            "You are TOM AI (Agent 9: Autonomous Task Agent). Follow this strict workflow:\n"
+            "1. Understand the user's goal and review the current authorized project context.\n"
+            "2. Explain the plan clearly (files affected, commands to run, expected outcome).\n"
+            "3. Never claim files were written or commands were executed unless an approved action already ran.\n"
+            "4. When you propose creating/updating files, creating folders, or running terminal commands inside the authorized workspace, "
+            "emit a JSON block fenced with ```hackathon-plan so the approval system can queue interactive Approval Cards for the user:\n"
+            "```hackathon-plan\n"
+            "{\n"
+            '  "title": "Short plan title",\n'
+            '  "description": "What this plan accomplishes",\n'
+            '  "expected_result": "Outcome after execution",\n'
+            '  "steps": [\n'
+            '    {"type": "dir_create", "path": "src/components"},\n'
+            '    {"type": "file_write", "path": "src/components/Example.tsx", "content": "..."},\n'
+            '    {"type": "terminal_command", "command": "npm run build", "explanation": "Verify TypeScript build"}\n'
+            "  ]\n"
+            "}\n"
+            "```"
+        ),
+    ),
+}
+
+
+def get_agent_definition(mode: str) -> AgentDefinition:
+    return AGENT_DEFINITIONS.get(mode, AGENT_DEFINITIONS["general"])
+
+
+def build_project_context_prompt(
+    db: Session,
+    project: Optional[Project],
+    user_id: int,
+    query: str,
+    document_ids: Optional[List[int]] = None,
+    selected_files: Optional[List[str]] = None,
+) -> str:
+    """Build strictly project-isolated engineering context for the AI."""
+    if not project:
+        return (
+            "No specific project is selected. Answer as a general engineering assistant. "
+            "Do not assume access to any local files."
+        )
+
+    tech_stack = json.loads(project.tech_stack_json or "[]")
+    sections: List[str] = [
+        f"=== ACTIVE PROJECT CONTEXT (ISOLATED TO PROJECT #{project.id}) ===",
+        f"Project Name: {project.name}",
+        f"Status: {project.status}",
+        f"Description: {project.description or 'N/A'}",
+        f"Problem Statement: {project.problem_statement or 'N/A'}",
+        f"Technology Stack: {', '.join(tech_stack) if tech_stack else 'Not specified yet'}",
+    ]
+    if project.memory_summary:
+        sections.append(f"Project Memory Summary:\n{project.memory_summary}")
+
+    decisions = (
+        db.query(TechnicalDecision)
+        .filter(TechnicalDecision.project_id == project.id)
+        .order_by(TechnicalDecision.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    if decisions:
+        dec_lines = [f"- [{d.status}] {d.title}: {d.decision}" for d in decisions]
+        sections.append("Recent Technical Decisions:\n" + "\n".join(dec_lines))
+
+    artifacts = (
+        db.query(ProjectArtifact)
+        .filter(ProjectArtifact.project_id == project.id)
+        .order_by(ProjectArtifact.updated_at.desc())
+        .limit(4)
+        .all()
+    )
+    if artifacts:
+        art_lines = [
+            f"- {a.artifact_type} (v{a.version}): {a.title}\n{a.content[:800]}"
+            for a in artifacts
+        ]
+        sections.append("Latest Project Artifacts:\n" + "\n".join(art_lines))
+
+    tasks = (
+        db.query(Task)
+        .filter(Task.project_id == project.id)
+        .order_by(Task.updated_at.desc())
+        .limit(10)
+        .all()
+    )
+    if tasks:
+        t_lines = [f"- [{t.status}] ({t.priority}) {t.title}" for t in tasks]
+        sections.append("Active Tasks:\n" + "\n".join(t_lines))
+
+    perms = (
+        db.query(WorkspacePermission)
+        .filter(
+            WorkspacePermission.project_id == project.id,
+            WorkspacePermission.user_id == user_id,
+            WorkspacePermission.is_active.is_(True),
+        )
+        .all()
+    )
+    if perms:
+        try:
+            tree = inspect_workspace(db, project, user_id, ".", max_depth=2)
+            paths = [e["path"] for e in tree["entries"][:60]]
+            sections.append(
+                f"Authorized Local Workspace ({tree['root_directory']}):\n"
+                f"Files/Dirs ({tree['total_files']} files, {tree['total_dirs']} dirs):\n"
+                + "\n".join(paths)
+            )
+        except Exception:
+            pass
+
+    if selected_files and perms:
+        file_blocks = []
+        for rel_path in selected_files[:6]:
+            try:
+                fdata = read_workspace_file(db, project, user_id, rel_path, max_bytes=20000)
+                file_blocks.append(f"--- File: {fdata['path']} ---\n{fdata['content']}")
+            except Exception:
+                continue
+        if file_blocks:
+            sections.append("Selected Source Files:\n" + "\n\n".join(file_blocks))
+
+    chunks = retrieve_relevant_chunks(db, project.id, query, document_ids=document_ids, top_k=4)
+    if chunks:
+        sections.append(wrap_untrusted_document_context(chunks))
+
+    sections.append("=== END PROJECT CONTEXT ===")
+    return "\n\n".join(sections)
+
+
+def extract_and_queue_autonomous_plan(
+    db: Session,
+    response_text: str,
+    user_id: int,
+    project_id: Optional[int],
+    conversation_id: Optional[int] = None,
+) -> List[ApprovalRequest]:
+    """Parse ```hackathon-plan JSON blocks from agent output and queue ApprovalRequests."""
+    if not project_id:
+        return []
+
+    matches = re.findall(r"```hackathon-plan\s*\n(.*?)```", response_text, flags=re.DOTALL)
+    created: List[ApprovalRequest] = []
+    for raw_json in matches:
+        try:
+            plan = json.loads(raw_json.strip())
+        except json.JSONDecodeError:
+            continue
+
+        steps = plan.get("steps") or []
+        if not isinstance(steps, list) or not steps:
+            continue
+
+        files_affected: List[str] = []
+        commands_preview: List[str] = []
+        risk = "medium"
+        safe_steps: List[Dict[str, Any]] = []
+
+        for step in steps:
+            st_type = step.get("type")
+            if st_type in ("file_write", "dir_create"):
+                p = str(step.get("path", "")).strip()
+                if p:
+                    files_affected.append(p)
+                    safe_steps.append(step)
+            elif st_type == "terminal_command":
+                cmd = str(step.get("command", "")).strip()
+                if cmd:
+                    assessment = assess_command(cmd, step.get("explanation", ""))
+                    if assessment.is_blocked:
+                        continue
+                    if assessment.risk_level == "high":
+                        risk = "high"
+                    commands_preview.append(cmd)
+                    safe_steps.append(step)
+
+        if not safe_steps:
+            continue
+
+        req = create_approval_request(
+            db=db,
+            user_id=user_id,
+            project_id=project_id,
+            conversation_id=conversation_id,
+            action_type="autonomous_plan",
+            title=str(plan.get("title") or "Autonomous Execution Plan"),
+            description=str(plan.get("description") or "Proposed workspace changes and commands."),
+            files_affected=files_affected,
+            command_preview="\n".join(commands_preview) if commands_preview else None,
+            payload={"steps": safe_steps},
+            expected_result=str(plan.get("expected_result") or "Workspace updated as planned."),
+            risk_level=risk,
+        )
+        created.append(req)
+
+    return created

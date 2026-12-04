@@ -1,0 +1,347 @@
+import React, { useState } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  BarChart3,
+  Bot,
+  CheckSquare,
+  FileText,
+  FolderKanban,
+  GitBranch,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Sun,
+  X,
+} from "lucide-react";
+import { apiRequest } from "@/services/api";
+import { useAppStore } from "@/stores/authStore";
+import type { Conversation, Project } from "@/types";
+import { Select } from "@/components/ui";
+import { TomMark } from "@/components/TomMark";
+import { cn } from "@/utils/cn";
+
+const NAV_ITEMS = [
+  { to: "/chat", label: "New Chat", icon: Plus },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/projects", label: "Projects", icon: FolderKanban },
+  { to: "/agents", label: "AI Agents", icon: Bot },
+  { to: "/tasks", label: "Tasks", icon: CheckSquare },
+  { to: "/documents", label: "Documents", icon: FileText },
+  { to: "/review", label: "Code Review", icon: ShieldCheck },
+  { to: "/git", label: "Git Activity", icon: GitBranch },
+  { to: "/usage", label: "AI Usage", icon: BarChart3 },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
+export function AppLayout({ children }: { children: React.ReactNode }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const { user, clearAuth, activeProjectId, setActiveProjectId, theme, toggleTheme } = useAppStore();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const { data: projects = [] } = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => apiRequest<Project[]>("/api/projects"),
+  });
+
+  const { data: conversations = [] } = useQuery({
+    queryKey: ["conversations", activeProjectId],
+    queryFn: () =>
+      apiRequest<Conversation[]>(
+        activeProjectId
+          ? `/api/conversations?project_id=${activeProjectId}`
+          : "/api/conversations"
+      ),
+  });
+
+  const handleLogout = () => {
+    clearAuth();
+    navigate("/login");
+  };
+
+  const initials = (user?.full_name || user?.username || "T")
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const isChatRoute = location.pathname === "/" || location.pathname === "/chat";
+
+  const sidebarContent = (isMobile = false) => {
+    const isCompact = collapsed && !isMobile;
+    return (
+      <div
+        className={cn(
+          "flex flex-col h-full bg-sidebar border-r border-border transition-all duration-200",
+          isCompact ? "w-[60px]" : "w-[260px]"
+        )}
+      >
+        {/* Brand Header + Collapse Toggle */}
+        <div className="px-3.5 py-3.5 flex items-center justify-between">
+          {!isCompact && (
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="flex items-center gap-2 text-left group"
+            >
+              <TomMark className="w-6 h-6 shrink-0" />
+              <span className="font-serif text-[19px] font-medium tracking-tight text-ink">
+                TOM AI
+              </span>
+            </button>
+          )}
+          {isCompact && (
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              title="TOM"
+              className="mx-auto"
+            >
+              <TomMark className="w-6 h-6" />
+            </button>
+          )}
+
+          {!isMobile ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed((v) => !v)}
+              title={isCompact ? "Expand sidebar" : "Collapse sidebar"}
+              className={cn(
+                "p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors",
+                isCompact && "hidden"
+              )}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="p-1.5 rounded-lg text-muted hover:bg-subtle"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {isCompact && !isMobile && (
+          <div className="px-2 pb-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title="Expand sidebar"
+              className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Active Project Switcher */}
+        {!isCompact && (
+          <div className="px-3 pb-2.5">
+            <Select
+              className="w-full text-xs bg-surface/80 border-border/90 rounded-lg py-1.5"
+              value={activeProjectId ?? ""}
+              onChange={(e) =>
+                setActiveProjectId(e.target.value ? Number(e.target.value) : null)
+              }
+            >
+              <option value="">All / General Workspace</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Project: {p.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
+
+        {/* Primary Claude-style Navigation */}
+        <nav className="px-2.5 space-y-0.5">
+          {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
+            const isNewChat = to === "/chat";
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={() => setMobileOpen(false)}
+                title={isCompact ? label : undefined}
+                className={({ isActive }) =>
+                  cn(
+                    "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors",
+                    isNewChat && !isCompact
+                      ? "mb-1.5 bg-surface border border-border/90 text-ink font-medium shadow-card hover:bg-subtle/60"
+                      : isActive
+                        ? "bg-subtle text-ink font-medium"
+                        : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
+                  )
+                }
+              >
+                <Icon
+                  className={cn(
+                    "w-4 h-4 shrink-0",
+                    isNewChat ? "text-accent" : "text-muted"
+                  )}
+                />
+                {!isCompact && <span className="truncate">{label}</span>}
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        {/* Claude-style Recents Conversation History */}
+        {!isCompact && (
+          <div className="mt-4 flex-1 flex flex-col min-h-0 px-2.5">
+            <div className="px-2.5 pb-1.5 text-[11px] font-medium text-muted tracking-wide">
+              Recents
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
+              {conversations.length === 0 ? (
+                <div className="px-2.5 py-2 text-xs text-muted/75">
+                  No chats yet
+                </div>
+              ) : (
+                conversations.slice(0, 18).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      navigate(`/chat?conversation=${c.id}`);
+                    }}
+                    className={cn(
+                      "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] transition-colors truncate",
+                      location.search.includes(`conversation=${c.id}`)
+                        ? "bg-subtle text-ink font-medium"
+                        : "text-ink/70 hover:bg-subtle/70 hover:text-ink"
+                    )}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0 text-muted/80" />
+                    <span className="truncate">{c.title}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {isCompact && <div className="flex-1" />}
+
+        {/* Bottom Theme Toggle & User Profile Pill */}
+        <div className="p-2.5 border-t border-border/80 space-y-1.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className={cn(
+              "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-muted hover:bg-subtle/70 hover:text-ink transition-colors",
+              isCompact && "justify-center px-0"
+            )}
+          >
+            {theme === "dark" ? (
+              <Sun className="w-4 h-4 text-accent shrink-0" />
+            ) : (
+              <Moon className="w-4 h-4 shrink-0" />
+            )}
+            {!isCompact && (
+              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+            )}
+          </button>
+
+          <div
+            className={cn(
+              "flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-subtle/70 transition-colors",
+              isCompact && "justify-center px-0"
+            )}
+          >
+            <div className="w-7 h-7 rounded-full bg-ink text-canvas text-[11px] font-semibold flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            {!isCompact && (
+              <>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium text-ink truncate">
+                    {user?.full_name || user?.username}
+                  </div>
+                  <div className="text-[10.5px] text-muted truncate">
+                    TOM AI · NVIDIA Nemotron
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Sign out"
+                  className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="h-screen flex bg-canvas overflow-hidden">
+      <aside className="hidden lg:block shrink-0 h-full">{sidebarContent(false)}</aside>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div className="relative z-50 h-full">{sidebarContent(true)}</div>
+          <div
+            className="flex-1 bg-black/25"
+            onClick={() => setMobileOpen(false)}
+          />
+        </div>
+      )}
+
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        <header className="lg:hidden h-12 px-4 bg-canvas border-b border-border flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="p-1.5 rounded-lg text-muted hover:bg-subtle"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="flex items-center gap-1.5">
+            <TomMark className="w-5 h-5" />
+            <span className="font-serif text-base font-medium text-ink">TOM</span>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink"
+            title="Toggle theme"
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4 text-accent" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </header>
+
+        <main
+          className={cn(
+            "flex-1 min-h-0",
+            isChatRoute
+              ? "overflow-hidden"
+              : "overflow-y-auto p-5 md:p-8 max-w-[1320px] w-full mx-auto"
+          )}
+        >
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
