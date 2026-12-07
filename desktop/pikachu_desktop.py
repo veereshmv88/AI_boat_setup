@@ -15,6 +15,15 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+# pythonw.exe has sys.stdout/stderr = None on Windows; redirect to a log file so
+# uvicorn and FastAPI never fail when launched standalone from Desktop shortcut.
+_LOG_DIR = REPO_ROOT / "data" / "logs"
+_LOG_DIR.mkdir(parents=True, exist_ok=True)
+if sys.stdout is None:
+    sys.stdout = open(_LOG_DIR / "desktop.log", "a", encoding="utf-8", buffering=1)
+if sys.stderr is None:
+    sys.stderr = open(_LOG_DIR / "desktop.log", "a", encoding="utf-8", buffering=1)
+
 import uvicorn  # noqa: E402
 import webview  # noqa: E402
 

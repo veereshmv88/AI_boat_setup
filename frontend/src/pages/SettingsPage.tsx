@@ -72,20 +72,28 @@ export function SettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveMsg("");
-    await apiRequest("/api/settings/provider", {
-      method: "PUT",
-      body: JSON.stringify({
-        nvidia_base_url: baseUrl,
-        nvidia_api_key: apiKeyInput.trim() || undefined,
-        nvidia_model: selectedModel,
-        ollama_enabled: ollamaEnabled,
-        ollama_base_url: ollamaUrl,
-        ollama_model: ollamaModel,
-      }),
-    });
-    setApiKeyInput("");
-    setSaveMsg("API configuration saved securely.");
-    queryClient.invalidateQueries({ queryKey: ["settings"] });
+    setTestResult(null);
+    try {
+      await apiRequest("/api/settings/provider", {
+        method: "PUT",
+        body: JSON.stringify({
+          nvidia_base_url: baseUrl,
+          nvidia_api_key: apiKeyInput.trim() || undefined,
+          nvidia_model: selectedModel,
+          ollama_enabled: ollamaEnabled,
+          ollama_base_url: ollamaUrl,
+          ollama_model: ollamaModel,
+        }),
+      });
+      setApiKeyInput("");
+      setSaveMsg("API configuration saved securely.");
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : "Failed to save API configuration.",
+      });
+    }
   };
 
   const handleTest = async (provider: "nvidia" | "ollama") => {
@@ -179,10 +187,19 @@ export function SettingsPage() {
               </label>
               <Input
                 type="password"
+                name="nvidia_api_key_field"
+                autoComplete="new-password"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder="nvapi-..."
               />
+              {settings?.has_nvidia_api_key &&
+                !settings.nvidia_api_key_masked.startsWith("nvapi-") && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    Note: NVIDIA Build API keys normally start with{" "}
+                    <code className="font-mono">nvapi-</code>. Paste your key from build.nvidia.com and click Save API Key.
+                  </p>
+                )}
             </div>
 
             <div>
