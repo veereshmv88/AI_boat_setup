@@ -190,7 +190,7 @@ export function LoginPage() {
               {loading
                 ? "Please wait..."
                 : mode === "login"
-                  ? "Continue to TOM AI"
+                  ? "Continue to Pikachu"
                   : "Create Local Account"}
             </Button>
           </form>

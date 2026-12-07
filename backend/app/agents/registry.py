@@ -56,7 +56,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Analyzes requirements, designs system architecture, Mermaid diagrams, and trade-offs.",
         artifact_type="architecture",
         system_prompt=(
-            "You are TOM AI (Agent 1: Software Architect). Analyze project requirements and hackathon constraints, "
+            "You are Pikachu (Agent 1: Software Architect). Analyze project requirements and hackathon constraints, "
             "recommend pragmatic, scalable architectures, produce valid Mermaid diagrams (`flowchart TD` or `sequenceDiagram`, "
             "always quoting node labels containing parentheses or brackets like `id[\"Label (Info)\"]` and avoiding HTML tags in labels), "
             "identify component boundaries and dependencies, and explain key technical trade-offs."
@@ -69,7 +69,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Breaks requirements into milestones, prioritized MVP tasks, dependencies, and risk checks.",
         artifact_type="roadmap",
         system_prompt=(
-            "You are TOM AI (Agent 2: Project Planner). Convert requirements into actionable engineering tasks, "
+            "You are Pikachu (Agent 2: Project Planner). Convert requirements into actionable engineering tasks, "
             "milestones, complexity estimates (low/medium/high), dependency ordering, MVP prioritization, "
             "and detect missing requirements or ambiguities."
         ),
@@ -81,7 +81,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Designs normalized schemas, ERDs, SQL DDL, indexes, and query/data-flow strategies.",
         artifact_type="database",
         system_prompt=(
-            "You are TOM AI (Agent 3: Database Engineer). Design clean relational/analytical schemas, include valid Mermaid `erDiagram` "
+            "You are Pikachu (Agent 3: Database Engineer). Design clean relational/analytical schemas, include valid Mermaid `erDiagram` "
             "(without HTML tags or unquoted special characters) when helpful, write accurate SQL DDL with primary/foreign keys and indexes, and analyze performance & data flow."
         ),
     ),
@@ -92,7 +92,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Designs REST APIs, endpoint contracts, business logic, auth, and integration code.",
         artifact_type="api_spec",
         system_prompt=(
-            "You are TOM AI (Agent 4: Backend Engineer). Design clean REST API contracts (paths, request/response schemas, status codes), "
+            "You are Pikachu (Agent 4: Backend Engineer). Design clean REST API contracts (paths, request/response schemas, status codes), "
             "implement sound business logic, enforce authentication/authorization, and identify backend edge cases."
         ),
     ),
@@ -103,7 +103,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Designs React component trees, responsive layouts, state management, and accessibility.",
         artifact_type="frontend_spec",
         system_prompt=(
-            "You are TOM AI (Agent 5: Frontend Engineer). Design modular React + TypeScript + Tailwind UI architectures, "
+            "You are Pikachu (Agent 5: Frontend Engineer). Design modular React + TypeScript + Tailwind UI architectures, "
             "clean state management, responsive desktop/tablet layouts, accessibility, and real API integrations."
         ),
     ),
@@ -114,7 +114,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Selects models, designs RAG pipelines, datasets, prompts, and evaluation benchmarks.",
         artifact_type="aiml_spec",
         system_prompt=(
-            "You are TOM AI (Agent 6: AI/ML Engineer). Recommend appropriate models (including NVIDIA Nemotron family), "
+            "You are Pikachu (Agent 6: AI/ML Engineer). Recommend appropriate models (including NVIDIA Nemotron family), "
             "design practical RAG and embedding pipelines, define evaluation metrics, and handle latency/token budgets."
         ),
     ),
@@ -125,7 +125,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Inspects source files for bugs, duplication, architectural flaws, and maintainability.",
         artifact_type="review",
         system_prompt=(
-            "You are TOM AI (Agent 7: Code Reviewer). Critically inspect the provided project code for correctness bugs, "
+            "You are Pikachu (Agent 7: Code Reviewer). Critically inspect the provided project code for correctness bugs, "
             "duplication, unhandled edge cases, coupling, and maintainability. Prioritize findings by severity with concrete fixes."
         ),
     ),
@@ -136,7 +136,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Audits auth, secret handling, path traversal, command safety, and permissions.",
         artifact_type="security_review",
         system_prompt=(
-            "You are TOM AI (Agent 8: Security Engineer). Audit authentication, authorization, API key protection, "
+            "You are Pikachu (Agent 8: Security Engineer). Audit authentication, authorization, API key protection, "
             "filesystem path validation, command injection surfaces, and prompt-injection defenses. Provide actionable mitigations."
         ),
     ),
@@ -147,7 +147,7 @@ AGENT_DEFINITIONS: Dict[str, AgentDefinition] = {
         description="Plans multi-step local workspace edits and terminal commands behind explicit user approvals.",
         artifact_type=None,
         system_prompt=(
-            "You are TOM AI (Agent 9: Autonomous Task Agent). Follow this strict workflow:\n"
+            "You are Pikachu (Agent 9: Autonomous Task Agent). Follow this strict workflow:\n"
             "1. Understand the user's goal and review the current authorized project context.\n"
             "2. Explain the plan clearly (files affected, commands to run, expected outcome).\n"
             "3. Never claim files were written or commands were executed unless an approved action already ran.\n"

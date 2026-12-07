@@ -720,7 +720,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                       </div>
                       <div className="flex-1 min-w-0 space-y-2">
                         <div className="flex items-center gap-2 text-xs text-muted">
-                          <span className="font-medium text-ink">TOM AI</span>
+                          <span className="font-medium text-ink">Pikachu</span>
                           <span>·</span>
                           <span>{m.mode || "general"}</span>
                           {m.latency_ms > 0 && (
