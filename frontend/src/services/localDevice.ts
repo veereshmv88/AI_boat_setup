@@ -524,12 +524,12 @@ export async function handleLocalStreamChat(
       messages: apiMessages,
       temperature: 0.5,
       max_tokens: 4096,
-      stream: true,
+      stream: false,
     }),
     signal,
   });
 
-  if (!resp.ok || !resp.body) {
+  if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     onEvent({
       type: "error",
@@ -541,37 +541,14 @@ export async function handleLocalStreamChat(
     return;
   }
 
-  const reader = resp.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let fullReply = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) continue;
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(payload);
-        const delta = parsed?.choices?.[0]?.delta?.content;
-        if (typeof delta === "string" && delta.length > 0) {
-          fullReply += delta;
-          onEvent({ type: "delta", text: delta });
-        }
-      } catch {
-        // Ignore partial chunk
-      }
-    }
+  const json = await resp.json();
+  const fullReply = String(json?.choices?.[0]?.message?.content || "").trim();
+  if (fullReply) {
+    onEvent({ type: "delta", text: fullReply });
   }
 
   const latency = Date.now() - startedAt;
-  const estTokens = Math.max(1, Math.round(fullReply.length / 4));
+  const estTokens = Number(json?.usage?.total_tokens) || Math.max(1, Math.round(fullReply.length / 4));
   const assistantMsg: LocalMessage = {
     id: Date.now() + 1,
     conversation_id: conv.id,

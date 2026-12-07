@@ -183,7 +183,7 @@ export function SettingsPage() {
 
             <div>
               <label className="block text-xs font-medium text-ink/80 mb-1">
-                NVIDIA API Key (write-only; stored on backend)
+                NVIDIA API Key
               </label>
               <Input
                 type="password"
