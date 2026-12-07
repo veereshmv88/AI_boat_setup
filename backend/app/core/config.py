@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
@@ -12,7 +13,13 @@ from dotenv import dotenv_values, set_key
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+REPO_ROOT = (
+    Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Pikachu"
+    if IS_FROZEN
+    else Path(__file__).resolve().parents[3]
+)
 ENV_FILE = REPO_ROOT / ".env"
 DATA_DIR = REPO_ROOT / "data"
 DB_DIR = DATA_DIR / "database"
@@ -142,7 +149,7 @@ def update_env_values(updates: dict[str, str]) -> Settings:
     """Safely persist selected configuration keys to .env and reload settings."""
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     if not ENV_FILE.exists():
-        example = REPO_ROOT / ".env.example"
+        example = BUNDLE_ROOT / ".env.example"
         if example.exists():
             ENV_FILE.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
         else:

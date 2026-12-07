@@ -31,6 +31,9 @@ data/logs/*
 !data/logs/.gitkeep
 data/desktop_profile/
 desktop/*.ico
+build/
+dist/
+*.spec
 *.db
 *.sqlite
 *.sqlite3

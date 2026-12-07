@@ -10,14 +10,17 @@ import time
 import urllib.request
 from pathlib import Path
 
+IS_FROZEN = bool(getattr(sys, "frozen", False))
 REPO_ROOT = Path(__file__).resolve().parents[1]
+BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", REPO_ROOT))
 BACKEND_DIR = REPO_ROOT / "backend"
-if str(BACKEND_DIR) not in sys.path:
+if not IS_FROZEN and str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# pythonw.exe has sys.stdout/stderr = None on Windows; redirect to a log file so
-# uvicorn and FastAPI never fail when launched standalone from Desktop shortcut.
-_LOG_DIR = REPO_ROOT / "data" / "logs"
+from app.core.config import DATA_DIR  # noqa: E402
+
+# pythonw.exe / --windowed EXE has sys.stdout/stderr = None on Windows; redirect to a log file.
+_LOG_DIR = DATA_DIR / "logs"
 _LOG_DIR.mkdir(parents=True, exist_ok=True)
 if sys.stdout is None:
     sys.stdout = open(_LOG_DIR / "desktop.log", "a", encoding="utf-8", buffering=1)
@@ -27,7 +30,6 @@ if sys.stderr is None:
 import uvicorn  # noqa: E402
 import webview  # noqa: E402
 
-from app.core.config import DATA_DIR  # noqa: E402
 from app.database.session import init_db  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -99,8 +101,10 @@ def main() -> None:
         height=840,
         min_size=(920, 620),
     )
-    ico_path = REPO_ROOT / "desktop" / "pikachu.ico"
-    png_path = REPO_ROOT / "frontend" / "public" / "tom-icon.png"
+    ico_path = BUNDLE_ROOT / "desktop" / "pikachu.ico"
+    if not ico_path.exists():
+        ico_path = REPO_ROOT / "desktop" / "pikachu.ico"
+    png_path = BUNDLE_ROOT / "frontend" / "dist" / "tom-icon.png"
     if not ico_path.exists() and png_path.exists():
         try:
             from PIL import Image

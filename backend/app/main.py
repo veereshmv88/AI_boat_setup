@@ -24,7 +24,7 @@ from app.api import (
     terminal,
     usage,
 )
-from app.core.config import REPO_ROOT, get_settings, scrub_secrets
+from app.core.config import BUNDLE_ROOT, get_settings, scrub_secrets
 from app.core.logging import logger
 from app.database.session import init_db
 
@@ -93,7 +93,7 @@ app.include_router(git.router)
 app.include_router(settings_router.router)
 app.include_router(usage.router)
 
-FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
+FRONTEND_DIST_DIR = BUNDLE_ROOT / "frontend" / "dist"
 if (FRONTEND_DIST_DIR / "index.html").exists():
     assets_dir = FRONTEND_DIST_DIR / "assets"
     if assets_dir.exists():
