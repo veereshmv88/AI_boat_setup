@@ -69,14 +69,14 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = Field(default="Hackathon AI")
+    app_name: str = Field(default="Pikachu")
     app_env: str = Field(default="development")
     host: str = Field(default="127.0.0.1")
     port: int = Field(default=8000)
     frontend_url: str = Field(default="http://localhost:3000")
 
     secret_key: str = Field(default="hackathon-ai-change-me-in-production-env")
-    access_token_expire_minutes: int = Field(default=1440)
+    access_token_expire_minutes: int = Field(default=525600)
 
     database_url: str = Field(default=f"sqlite:///{(DB_DIR / 'hackathon_ai.db').as_posix()}")
 
@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     max_response_tokens: int = Field(default=4096)
     command_timeout_seconds: int = Field(default=45)
     max_output_bytes: int = Field(default=65536)
+
+    max_upload_mb: int = Field(default=25)
+    max_pdf_pages: int = Field(default=100)
+    nvidia_vision_model: str = Field(default="nvidia/nemotron-3.5-super-vl-120b-a12b")
+    tesseract_cmd: str = Field(default="")
 
     def resolved_database_url(self) -> str:
         """Return a stable SQLAlchemy URL independent of cwd."""

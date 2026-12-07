@@ -1,60 +1,33 @@
 import React, { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, PlugZap, Save, Shield } from "lucide-react";
+import { CheckCircle2, Gauge, KeyRound, PlugZap, Save } from "lucide-react";
 import { apiRequest } from "@/services/api";
-import { useAppStore } from "@/stores/authStore";
-import type {
-  Project,
-  SettingsData,
-  UsageSummary,
-  WorkspacePermission,
-} from "@/types";
+import type { SettingsData } from "@/types";
 import { Badge, Button, Card, Input, Select } from "@/components/ui";
+
+interface BudgetState {
+  monthly_token_budget: number;
+  tokens_consumed: number;
+  remaining_budget: number;
+  usage_percentage: number;
+  status_level: "normal" | "warning" | "high" | "exceeded";
+  status_label: string;
+  enforce_guard: boolean;
+  rate_limit_error_threshold: number;
+  configured_rpm_limit: number | null;
+}
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
-  const { activeProjectId } = useAppStore();
 
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => apiRequest<SettingsData>("/api/settings"),
   });
 
-  const { data: usageSummary } = useQuery({
-    queryKey: ["usage-summary"],
-    queryFn: () => apiRequest<UsageSummary>("/api/usage/summary"),
-  });
-
-  const { data: usageRows = [] } = useQuery({
-    queryKey: ["usage-rows"],
-    queryFn: () =>
-      apiRequest<
-        Array<{
-          id: number;
-          provider: string;
-          model: string;
-          total_tokens: number;
-          latency_ms: number;
-          status: string;
-          created_at: string;
-        }>
-      >("/api/usage"),
-  });
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => apiRequest<Project[]>("/api/projects"),
-  });
-
-  const permProjectId = activeProjectId ?? projects[0]?.id ?? null;
-
-  const { data: permissions = [] } = useQuery({
-    queryKey: ["permissions", permProjectId],
-    enabled: Boolean(permProjectId),
-    queryFn: () =>
-      apiRequest<WorkspacePermission[]>(
-        `/api/projects/${permProjectId}/permissions`
-      ),
+  const { data: budget } = useQuery({
+    queryKey: ["usage-budget"],
+    queryFn: () => apiRequest<BudgetState>("/api/usage/budget"),
   });
 
   const [baseUrl, setBaseUrl] = useState("");
@@ -63,7 +36,6 @@ export function SettingsPage() {
   const [ollamaEnabled, setOllamaEnabled] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
-  const [newDirPath, setNewDirPath] = useState("");
   const [saveMsg, setSaveMsg] = useState("");
   const [testResult, setTestResult] = useState<{
     ok: boolean;
@@ -71,6 +43,12 @@ export function SettingsPage() {
     sample_reply?: string;
   } | null>(null);
   const [testing, setTesting] = useState(false);
+
+  const [monthlyBudget, setMonthlyBudget] = useState("1000000");
+  const [rpmLimit, setRpmLimit] = useState("");
+  const [rateLimitThreshold, setRateLimitThreshold] = useState("5");
+  const [enforceGuard, setEnforceGuard] = useState(false);
+  const [limitSaveMsg, setLimitSaveMsg] = useState("");
 
   useEffect(() => {
     if (settings) {
@@ -81,6 +59,15 @@ export function SettingsPage() {
       setOllamaModel(settings.ollama_model);
     }
   }, [settings]);
+
+  useEffect(() => {
+    if (budget) {
+      setMonthlyBudget(String(budget.monthly_token_budget));
+      setRpmLimit(budget.configured_rpm_limit ? String(budget.configured_rpm_limit) : "");
+      setRateLimitThreshold(String(budget.rate_limit_error_threshold));
+      setEnforceGuard(Boolean(budget.enforce_guard));
+    }
+  }, [budget]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +84,7 @@ export function SettingsPage() {
       }),
     });
     setApiKeyInput("");
-    setSaveMsg("Configuration saved securely to backend environment.");
+    setSaveMsg("API configuration saved securely.");
     queryClient.invalidateQueries({ queryKey: ["settings"] });
   };
 
@@ -127,38 +114,46 @@ export function SettingsPage() {
     }
   };
 
-  const handleAddPermission = async () => {
-    if (!permProjectId || !newDirPath.trim()) return;
-    await apiRequest(`/api/projects/${permProjectId}/permissions`, {
-      method: "POST",
+  const handleSaveLimits = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLimitSaveMsg("");
+    const parsedBudget = Math.max(1000, Number(monthlyBudget) || 1000000);
+    const parsedThreshold = Math.max(1, Math.min(100, Number(rateLimitThreshold) || 5));
+    const parsedRpm = rpmLimit.trim() ? Math.max(1, Number(rpmLimit)) : null;
+
+    await apiRequest("/api/usage/budget", {
+      method: "PUT",
       body: JSON.stringify({
-        project_id: permProjectId,
-        directory_path: newDirPath.trim(),
-        allow_read: true,
-        allow_write: true,
-        allow_execute: true,
-        allow_git: true,
+        monthly_token_budget: parsedBudget,
+        enforce_guard: enforceGuard,
+        rate_limit_error_threshold: parsedThreshold,
+        configured_rpm_limit: parsedRpm,
+        clear_rpm_limit: parsedRpm === null,
       }),
     });
-    setNewDirPath("");
-    queryClient.invalidateQueries({ queryKey: ["permissions"] });
+    setLimitSaveMsg("API limits updated.");
+    queryClient.invalidateQueries({ queryKey: ["usage-budget"] });
   };
 
+  const pct = Math.min(100, Math.max(0, budget?.usage_percentage ?? 0));
+
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="font-serif text-2xl md:text-3xl font-normal text-ink tracking-tight">Settings & Usage</h1>
+        <h1 className="font-serif text-2xl md:text-3xl font-normal text-ink tracking-tight">
+          API Keys &amp; Limits
+        </h1>
         <p className="text-sm text-muted">
-          Configure NVIDIA Nemotron credentials securely (stored only on the backend, never sent to browser JS), Ollama fallback, workspace permissions, and token metrics.
+          Manage your AI provider API keys and configure monthly token and rate limits.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Provider Config */}
+        {/* API Keys & Model */}
         <Card className="p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-accent" /> NVIDIA Nemotron Provider
+              <KeyRound className="w-4 h-4 text-accent" /> API Keys
             </h2>
             <Badge tone={settings?.has_nvidia_api_key ? "green" : "amber"}>
               {settings?.has_nvidia_api_key
@@ -180,7 +175,7 @@ export function SettingsPage() {
 
             <div>
               <label className="block text-xs font-medium text-ink/80 mb-1">
-                Update NVIDIA API Key (write-only; never returned to frontend)
+                NVIDIA API Key (write-only; stored on backend)
               </label>
               <Input
                 type="password"
@@ -192,7 +187,7 @@ export function SettingsPage() {
 
             <div>
               <label className="block text-xs font-medium text-ink/80 mb-1">
-                Primary Nemotron Model
+                Default Model
               </label>
               <Select
                 className="w-full font-mono text-xs"
@@ -255,7 +250,7 @@ export function SettingsPage() {
 
             <div className="flex flex-wrap gap-2 pt-1">
               <Button type="submit" size="sm">
-                <Save className="w-3.5 h-3.5" /> Save Settings
+                <Save className="w-3.5 h-3.5" /> Save API Key
               </Button>
               <Button
                 type="button"
@@ -265,108 +260,112 @@ export function SettingsPage() {
                 onClick={() => handleTest("nvidia")}
               >
                 <PlugZap className="w-3.5 h-3.5" />
-                {testing ? "Testing..." : "Test NVIDIA Connection"}
+                {testing ? "Testing..." : "Test Connection"}
               </Button>
-              {ollamaEnabled && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={testing}
-                  onClick={() => handleTest("ollama")}
-                >
-                  Test Ollama
-                </Button>
-              )}
             </div>
           </form>
         </Card>
 
-        {/* Workspace Permissions */}
+        {/* API Limits */}
         <Card className="p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-            <Shield className="w-4 h-4 text-accent" /> Authorized Project Workspaces
-          </h2>
-          {!permProjectId ? (
-            <p className="text-xs text-muted">
-              Create or select a project to manage its authorized local directories.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex gap-2">
-                <Input
-                  value={newDirPath}
-                  onChange={(e) => setNewDirPath(e.target.value)}
-                  placeholder="C:\Path\To\Authorized\Folder"
-                />
-                <Button size="sm" variant="secondary" onClick={handleAddPermission}>
-                  Authorize
-                </Button>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-accent" /> API Limits
+            </h2>
+            {budget && (
+              <Badge
+                tone={
+                  budget.status_level === "exceeded"
+                    ? "red"
+                    : budget.status_level === "warning" || budget.status_level === "high"
+                      ? "amber"
+                      : "green"
+                }
+              >
+                {budget.status_label}
+              </Badge>
+            )}
+          </div>
+
+          {budget && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-muted">
+                <span>{(budget.tokens_consumed ?? 0).toLocaleString()} tokens used</span>
+                <span>{(budget.monthly_token_budget ?? 0).toLocaleString()} limit</span>
               </div>
-              <div className="divide-y divide-border text-xs">
-                {permissions.map((perm) => (
-                  <div key={perm.id} className="py-2 space-y-1">
-                    <div className="font-mono text-ink truncate">
-                      {perm.directory_path}
-                    </div>
-                    <div className="flex gap-1.5">
-                      {perm.allow_read && <Badge tone="green">Read</Badge>}
-                      {perm.allow_write && <Badge tone="amber">Write</Badge>}
-                      {perm.allow_execute && <Badge tone="amber">Execute</Badge>}
-                      {perm.allow_git && <Badge tone="blue">Git</Badge>}
-                    </div>
-                  </div>
-                ))}
+              <div className="h-2 rounded-full bg-subtle overflow-hidden">
+                <div
+                  className="h-full bg-accent transition-all"
+                  style={{ width: `${pct}%` }}
+                />
               </div>
             </div>
           )}
+
+          <form onSubmit={handleSaveLimits} className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-ink/80 mb-1">
+                Monthly Token Limit
+              </label>
+              <Input
+                type="number"
+                min={1000}
+                step={1000}
+                value={monthlyBudget}
+                onChange={(e) => setMonthlyBudget(e.target.value)}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-ink/80 mb-1">
+                  Requests / Min Limit (optional)
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={rpmLimit}
+                  onChange={(e) => setRpmLimit(e.target.value)}
+                  placeholder="Unlimited"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ink/80 mb-1">
+                  429 Rate-Limit Alert Threshold
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={rateLimitThreshold}
+                  onChange={(e) => setRateLimitThreshold(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-ink pt-1">
+              <input
+                type="checkbox"
+                checked={enforceGuard}
+                onChange={(e) => setEnforceGuard(e.target.checked)}
+              />
+              Block new requests when monthly token limit is reached
+            </label>
+
+            {limitSaveMsg && (
+              <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" /> {limitSaveMsg}
+              </div>
+            )}
+
+            <div className="pt-1">
+              <Button type="submit" size="sm">
+                <Save className="w-3.5 h-3.5" /> Save Limits
+              </Button>
+            </div>
+          </form>
         </Card>
       </div>
-
-      {/* Token Usage */}
-      <Card className="p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-ink">Token Usage & Latency Log</h2>
-          <div className="flex items-center gap-3 text-xs text-muted">
-            <span>Requests: {usageSummary?.total_requests ?? 0}</span>
-            <span>Prompt: {(usageSummary?.prompt_tokens ?? 0).toLocaleString()}</span>
-            <span>Completion: {(usageSummary?.completion_tokens ?? 0).toLocaleString()}</span>
-            <span>Avg Latency: {usageSummary?.avg_latency_ms ?? 0}ms</span>
-          </div>
-        </div>
-        {usageRows.length === 0 ? (
-          <p className="text-xs text-muted">No AI requests recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-muted border-b border-border">
-                  <th className="pb-2">Provider</th>
-                  <th className="pb-2">Model</th>
-                  <th className="pb-2">Tokens</th>
-                  <th className="pb-2">Latency</th>
-                  <th className="pb-2">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {usageRows.slice(0, 15).map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-2 uppercase font-medium">{u.provider}</td>
-                    <td className="py-2 font-mono">{u.model}</td>
-                    <td className="py-2">{u.total_tokens}</td>
-                    <td className="py-2">{u.latency_ms}ms</td>
-                    <td className="py-2">
-                      <Badge tone={u.status === "success" ? "green" : "red"}>
-                        {u.status}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
     </div>
   );
 }

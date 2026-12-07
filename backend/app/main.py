@@ -7,13 +7,15 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api import (
     agents,
     approvals,
     auth,
     chat,
+    documents as documents_router,
     files,
     git,
     projects,
@@ -22,7 +24,7 @@ from app.api import (
     terminal,
     usage,
 )
-from app.core.config import get_settings, scrub_secrets
+from app.core.config import REPO_ROOT, get_settings, scrub_secrets
 from app.core.logging import logger
 from app.database.session import init_db
 
@@ -84,8 +86,22 @@ app.include_router(chat.router)
 app.include_router(agents.router)
 app.include_router(tasks.router)
 app.include_router(files.router)
+app.include_router(documents_router.router)
 app.include_router(approvals.router)
 app.include_router(terminal.router)
 app.include_router(git.router)
 app.include_router(settings_router.router)
 app.include_router(usage.router)
+
+FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
+if (FRONTEND_DIST_DIR / "index.html").exists():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        candidate = FRONTEND_DIST_DIR / full_path
+        if full_path and candidate.exists() and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(FRONTEND_DIST_DIR / "index.html"))

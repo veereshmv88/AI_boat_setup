@@ -8,6 +8,7 @@ from typing import Optional
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -145,9 +146,90 @@ class Document(Base):
     chunks_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     analysis_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    file_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    page_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    processing_status: Mapped[str] = mapped_column(String(32), default="completed", nullable=False, index=True)
+    ocr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    processing_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     project = relationship("Project", back_populates="documents")
+    pages = relationship("DocumentPage", back_populates="document", cascade="all, delete-orphan", order_by="DocumentPage.page_number")
+    images = relationship("DocumentImage", back_populates="document", cascade="all, delete-orphan")
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan", order_by="DocumentChunk.chunk_index")
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    __table_args__ = (Index("ix_doc_pages_doc_page", "document_id", "page_number"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    document_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    extracted_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ocr_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ocr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    tables_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    has_images: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_scanned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    needs_vision: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    vision_description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    rendered_image_path: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    document = relationship("Document", back_populates="pages")
+
+
+class DocumentImage(Base):
+    __tablename__ = "document_images"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    document_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    image_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(64), default="image/png", nullable=False)
+    width: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ocr_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ocr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    bounding_boxes_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    vision_description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_blurry: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    document = relationship("Document", back_populates="images")
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+    __table_args__ = (Index("ix_doc_chunks_proj_doc", "project_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    document_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    chunk_type: Mapped[str] = mapped_column(String(32), default="text", nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_estimate: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    document = relationship("Document", back_populates="chunks")
 
 
 class ProjectArtifact(Base):

@@ -46,11 +46,31 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def ensure_fts5_table(target_engine) -> None:
+    """Create SQLite FTS5 virtual table for fast project-scoped document search."""
+    if not str(target_engine.url).startswith("sqlite"):
+        return
+    with target_engine.begin() as conn:
+        conn.exec_driver_sql(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS document_chunks_fts USING fts5(
+                chunk_id UNINDEXED,
+                document_id UNINDEXED,
+                project_id UNINDEXED,
+                page_number UNINDEXED,
+                chunk_type UNINDEXED,
+                filename,
+                content
+            )
+            """
+        )
+
+
 def _ensure_sqlite_columns() -> None:
     """Lightweight additive column migration for existing local SQLite databases."""
     if not str(engine.url).startswith("sqlite"):
         return
-    expected = {
+    expected_ai_usage = {
         "agent_mode": "VARCHAR(64) NOT NULL DEFAULT 'general'",
         "reasoning_tokens": "INTEGER NOT NULL DEFAULT 0",
         "usage_available": "BOOLEAN NOT NULL DEFAULT 1",
@@ -58,12 +78,26 @@ def _ensure_sqlite_columns() -> None:
         "http_status": "INTEGER",
         "is_rate_limit": "BOOLEAN NOT NULL DEFAULT 0",
     }
+    expected_documents = {
+        "file_hash": "VARCHAR(64)",
+        "page_count": "INTEGER NOT NULL DEFAULT 1",
+        "processing_status": "VARCHAR(32) NOT NULL DEFAULT 'completed'",
+        "ocr_confidence": "FLOAT",
+        "processing_error": "TEXT",
+        "metadata_json": "TEXT NOT NULL DEFAULT '{}'",
+    }
     with engine.begin() as conn:
         rows = conn.exec_driver_sql("PRAGMA table_info(ai_usage)").fetchall()
         existing = {row[1] for row in rows}
-        for col, ddl in expected.items():
+        for col, ddl in expected_ai_usage.items():
             if col not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE ai_usage ADD COLUMN {col} {ddl}")
+
+        doc_rows = conn.exec_driver_sql("PRAGMA table_info(documents)").fetchall()
+        doc_existing = {row[1] for row in doc_rows}
+        for col, ddl in expected_documents.items():
+            if col not in doc_existing:
+                conn.exec_driver_sql(f"ALTER TABLE documents ADD COLUMN {col} {ddl}")
 
 
 def init_db() -> None:
@@ -73,3 +107,4 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _ensure_sqlite_columns()
+    ensure_fts5_table(engine)

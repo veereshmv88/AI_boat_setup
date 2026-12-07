@@ -2,56 +2,38 @@ import React, { useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BarChart3,
-  Bot,
-  CheckSquare,
   FileText,
-  FolderKanban,
-  GitBranch,
-  LayoutDashboard,
   LogOut,
   Menu,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
   Settings,
-  ShieldCheck,
   Sun,
   X,
 } from "lucide-react";
 import { apiRequest } from "@/services/api";
 import { useAppStore } from "@/stores/authStore";
-import type { Conversation, Project } from "@/types";
-import { Select } from "@/components/ui";
+import type { Conversation } from "@/types";
 import { TomMark } from "@/components/TomMark";
 import { cn } from "@/utils/cn";
 
 const NAV_ITEMS = [
   { to: "/chat", label: "New Chat", icon: Plus },
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/projects", label: "Projects", icon: FolderKanban },
-  { to: "/agents", label: "AI Agents", icon: Bot },
-  { to: "/tasks", label: "Tasks", icon: CheckSquare },
   { to: "/documents", label: "Documents", icon: FileText },
-  { to: "/review", label: "Code Review", icon: ShieldCheck },
-  { to: "/git", label: "Git Activity", icon: GitBranch },
-  { to: "/usage", label: "AI Usage", icon: BarChart3 },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const { user, clearAuth, activeProjectId, setActiveProjectId, theme, toggleTheme } = useAppStore();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const { user, clearAuth, activeProjectId, theme, toggleTheme } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => apiRequest<Project[]>("/api/projects"),
-  });
 
   const { data: conversations = [] } = useQuery({
     queryKey: ["conversations", activeProjectId],
@@ -77,6 +59,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const isChatRoute = location.pathname === "/" || location.pathname === "/chat";
 
+  const filteredConversations = searchQuery.trim()
+    ? conversations.filter((c) =>
+        c.title.toLowerCase().includes(searchQuery.trim().toLowerCase())
+      )
+    : conversations;
+
   const sidebarContent = (isMobile = false) => {
     const isCompact = collapsed && !isMobile;
     return (
@@ -96,7 +84,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <TomMark className="w-6 h-6 shrink-0" />
               <span className="font-serif text-[19px] font-medium tracking-tight text-ink">
-                TOM AI
+                Pikachu
               </span>
             </button>
           )}
@@ -104,7 +92,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => navigate("/")}
-              title="TOM"
+              title="Pikachu"
               className="mx-auto"
             >
               <TomMark className="w-6 h-6" />
@@ -158,26 +146,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Active Project Switcher */}
-        {!isCompact && (
-          <div className="px-3 pb-2.5">
-            <Select
-              className="w-full text-xs bg-surface/80 border-border/90 rounded-lg py-1.5"
-              value={activeProjectId ?? ""}
-              onChange={(e) =>
-                setActiveProjectId(e.target.value ? Number(e.target.value) : null)
-              }
-            >
-              <option value="">All / General Workspace</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Project: {p.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-
         {/* Primary Claude-style Navigation */}
         <nav className="px-2.5 space-y-0.5">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
@@ -190,9 +158,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 title={isCompact ? label : undefined}
                 className={({ isActive }) =>
                   cn(
-                    "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors",
+                    "flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors",
                     isNewChat && !isCompact
-                      ? "mb-1.5 bg-surface border border-border/90 text-ink font-medium shadow-card hover:bg-subtle/60"
+                      ? "mb-1 bg-surface border border-border/90 text-ink font-medium shadow-card hover:bg-subtle/60"
                       : isActive
                         ? "bg-subtle text-ink font-medium"
                         : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
@@ -209,6 +177,30 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </NavLink>
             );
           })}
+          {!isCompact && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setSearchOpen((v) => !v)}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] text-ink/75 hover:bg-subtle/70 hover:text-ink transition-colors"
+              >
+                <Search className="w-4 h-4 shrink-0 text-muted" />
+                <span>Search</span>
+              </button>
+              {searchOpen && (
+                <div className="px-1 pt-1.5 pb-1">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter chats..."
+                    autoFocus
+                    className="w-full rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Claude-style Recents Conversation History */}
@@ -218,12 +210,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               Recents
             </div>
             <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
-              {conversations.length === 0 ? (
+              {filteredConversations.length === 0 ? (
                 <div className="px-2.5 py-2 text-xs text-muted/75">
-                  No chats yet
+                  {searchQuery ? "No matching chats" : "No chats yet"}
                 </div>
               ) : (
-                conversations.slice(0, 18).map((c) => (
+                filteredConversations.slice(0, 20).map((c) => (
                   <button
                     key={c.id}
                     type="button"
@@ -232,13 +224,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       navigate(`/chat?conversation=${c.id}`);
                     }}
                     className={cn(
-                      "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] transition-colors truncate",
+                      "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] transition-colors truncate",
                       location.search.includes(`conversation=${c.id}`)
                         ? "bg-subtle text-ink font-medium"
-                        : "text-ink/70 hover:bg-subtle/70 hover:text-ink"
+                        : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
                     )}
                   >
-                    <MessageSquare className="w-3.5 h-3.5 shrink-0 text-muted/80" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-muted/50 shrink-0" />
                     <span className="truncate">{c.title}</span>
                   </button>
                 ))
@@ -286,7 +278,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     {user?.full_name || user?.username}
                   </div>
                   <div className="text-[10.5px] text-muted truncate">
-                    TOM AI · NVIDIA Nemotron
+                    Pikachu
                   </div>
                 </div>
                 <button
@@ -330,7 +322,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
           <div className="flex items-center gap-1.5">
             <TomMark className="w-5 h-5" />
-            <span className="font-serif text-base font-medium text-ink">TOM</span>
+            <span className="font-serif text-base font-medium text-ink">Pikachu</span>
           </div>
           <button
             type="button"

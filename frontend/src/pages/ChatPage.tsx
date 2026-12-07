@@ -3,16 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
-  Bot,
+  BookOpen,
   Check,
   Code2,
   Copy,
   FileText,
-  Layers,
-  Paperclip,
+  PenLine,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Square,
   Trash2,
   X,
@@ -20,12 +18,10 @@ import {
 import { apiRequest, streamChat } from "@/services/api";
 import { useAppStore } from "@/stores/authStore";
 import type {
-  AgentInfo,
   ApprovalItem,
   Conversation,
   DocumentItem,
   Message,
-  Project,
   SettingsData,
 } from "@/types";
 import { ApprovalCard } from "@/components/ApprovalCard";
@@ -41,28 +37,28 @@ interface ActiveArtifact {
 
 const QUICK_STARTERS = [
   {
-    label: "Architect a system",
-    mode: "architect",
-    prompt: "Design a clean system architecture with a Mermaid diagram and component trade-offs for this project.",
-    icon: Layers,
+    label: "Write & edit",
+    mode: "general",
+    prompt: "Help me draft a clear, concise summary or email about ",
+    icon: PenLine,
   },
   {
-    label: "Plan MVP tasks",
-    mode: "planner",
-    prompt: "Break down the project requirements into prioritized MVP milestones, tasks, and dependencies.",
+    label: "Explain a concept",
+    mode: "general",
+    prompt: "Explain how transformers and attention mechanisms work in simple terms.",
+    icon: BookOpen,
+  },
+  {
+    label: "Code & debug",
+    mode: "general",
+    prompt: "Help me write or debug a function and explain any edge cases.",
+    icon: Code2,
+  },
+  {
+    label: "Analyze a document",
+    mode: "general",
+    prompt: "Summarize the key points, tables, and takeaways from my uploaded documents.",
     icon: FileText,
-  },
-  {
-    label: "Review project code",
-    mode: "reviewer",
-    prompt: "Review the current project structure and code for bugs, security risks, and maintainability improvements.",
-    icon: ShieldCheck,
-  },
-  {
-    label: "Autonomous build plan",
-    mode: "autonomous",
-    prompt: "Inspect the current workspace and prepare a step-by-step autonomous plan to scaffold the next feature.",
-    icon: Bot,
   },
 ];
 
@@ -86,6 +82,9 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [selectedDocIds, setSelectedDocIds] = useState<number[]>([]);
+  const [localPreviews, setLocalPreviews] = useState<Record<number, string>>({});
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const [inlineAttachments, setInlineAttachments] = useState<
     Array<{ filename: string; content_type: string; text_excerpt?: string; image_base64?: string }>
   >([]);
@@ -110,21 +109,21 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     queryFn: () => apiRequest<SettingsData>("/api/settings"),
   });
 
-  const { data: agents = [] } = useQuery({
-    queryKey: ["agents"],
-    queryFn: () => apiRequest<AgentInfo[]>("/api/agents"),
-  });
-
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => apiRequest<Project[]>("/api/projects"),
-  });
-
   const { data: projectDocs = [] } = useQuery({
     queryKey: ["documents", effectiveProjectId],
-    enabled: Boolean(effectiveProjectId),
     queryFn: () =>
-      apiRequest<DocumentItem[]>(`/api/files?project_id=${effectiveProjectId}`),
+      apiRequest<DocumentItem[]>(
+        effectiveProjectId
+          ? `/api/documents?project_id=${effectiveProjectId}`
+          : "/api/documents"
+      ),
+    refetchInterval: (query) => {
+      const docs = (query.state.data as DocumentItem[] | undefined) || [];
+      const hasInFlight = docs.some(
+        (d) => d.processing_status && !["completed", "failed"].includes(d.processing_status)
+      );
+      return hasInFlight ? 1500 : false;
+    },
   });
 
   useEffect(() => {
@@ -170,34 +169,74 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     setSearchParams({});
   };
 
-  const handleFileAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setInlineAttachments((prev) => [
-          ...prev,
-          {
-            filename: file.name,
-            content_type: file.type,
-            image_base64: String(reader.result || ""),
-          },
-        ]);
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const txt = await file.text();
-      setInlineAttachments((prev) => [
+  const uploadFilesToDocuments = async (fileList: FileList | File[]) => {
+    const arr = Array.from(fileList);
+    if (!arr.length) return;
+    setErrorMsg("");
+    setUploadingCount((c) => c + arr.length);
+
+    try {
+      const fd = new FormData();
+      if (effectiveProjectId) {
+        fd.append("project_id", String(effectiveProjectId));
+      }
+      fd.append("background", "true");
+      const previewPromises = arr.map(
+        (file) =>
+          new Promise<{ name: string; dataUrl?: string }>((resolve) => {
+            if (file.type.startsWith("image/")) {
+              const r = new FileReader();
+              r.onload = () => resolve({ name: file.name, dataUrl: String(r.result || "") });
+              r.onerror = () => resolve({ name: file.name });
+              r.readAsDataURL(file);
+            } else {
+              resolve({ name: file.name });
+            }
+          })
+      );
+      for (const file of arr) {
+        fd.append("files", file);
+      }
+
+      const uploaded = await apiRequest<DocumentItem[]>("/api/documents/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const previews = await Promise.all(previewPromises);
+      setLocalPreviews((prev) => {
+        const next = { ...prev };
+        uploaded.forEach((doc, idx) => {
+          const p = previews[idx];
+          if (p?.dataUrl) next[doc.id] = p.dataUrl;
+        });
+        return next;
+      });
+      setSelectedDocIds((prev) => [
         ...prev,
-        {
-          filename: file.name,
-          content_type: file.type || "text/plain",
-          text_excerpt: txt.slice(0, 12000),
-        },
+        ...uploaded.map((d) => d.id).filter((id) => !prev.includes(id)),
       ]);
+      if (!effectiveProjectId && uploaded[0]?.project_id) {
+        setActiveProjectId(uploaded[0].project_id);
+      }
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Document upload failed.");
+    } finally {
+      setUploadingCount((c) => Math.max(0, c - arr.length));
+    }
+  };
+
+  const handleFileAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files?.length) {
+      await uploadFilesToDocuments(e.target.files);
     }
     e.target.value = "";
+  };
+
+  const handleRemoveDocument = async (docId: number) => {
+    setSelectedDocIds((prev) => prev.filter((id) => id !== docId));
+    await apiRequest(`/api/documents/${docId}`, { method: "DELETE" });
+    queryClient.invalidateQueries({ queryKey: ["documents"] });
   };
 
   const sendMessage = async (opts?: { regenerate?: boolean; overridePrompt?: string }) => {
@@ -331,39 +370,132 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const firstName = (user?.full_name || user?.username || "Engineer").split(" ")[0];
   const isEmptyState = messages.length === 0 && !isStreaming;
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const pastedImages: File[] = [];
+    for (const item of items) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const blob = item.getAsFile();
+        if (blob) {
+          const ext = item.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+          const file = new File([blob], `screenshot_${Date.now()}.${ext}`, {
+            type: item.type,
+          });
+          pastedImages.push(file);
+        }
+      }
+    }
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      void uploadFilesToDocuments(pastedImages);
+    }
+  };
+
   const composerCard = (
     <div className="bg-surface border border-border rounded-2xl shadow-composer p-3.5 transition-shadow focus-within:border-accent/50">
-      {(inlineAttachments.length > 0 || selectedDocIds.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-          {inlineAttachments.map((a, idx) => (
-            <Badge key={idx} tone="blue" className="gap-1">
-              {a.filename}
-              <button
-                type="button"
-                onClick={() =>
-                  setInlineAttachments((prev) => prev.filter((_, i) => i !== idx))
-                }
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </Badge>
-          ))}
-          {selectedDocIds.map((did) => {
-            const d = projectDocs.find((x) => x.id === did);
-            return (
-              <Badge key={did} tone="amber" className="gap-1">
-                Doc: {d?.original_filename || did}
+      {(inlineAttachments.length > 0 || selectedDocIds.length > 0 || uploadingCount > 0) && (
+        <div className="space-y-2 mb-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {uploadingCount > 0 && (
+              <Badge tone="amber">Uploading {uploadingCount} file(s)...</Badge>
+            )}
+            {inlineAttachments.map((a, idx) => (
+              <Badge key={idx} tone="blue" className="gap-1">
+                {a.filename}
                 <button
                   type="button"
                   onClick={() =>
-                    setSelectedDocIds((prev) => prev.filter((id) => id !== did))
+                    setInlineAttachments((prev) => prev.filter((_, i) => i !== idx))
                   }
                 >
                   <X className="w-3 h-3" />
                 </button>
               </Badge>
-            );
-          })}
+            ))}
+            {selectedDocIds.map((did) => {
+              const d = projectDocs.find((x) => x.id === did);
+              const status = d?.processing_status || "completed";
+              const statusLabel: Record<string, string> = {
+                uploading: "Uploading",
+                validating: "Validating",
+                extracting_text: "Extracting text",
+                running_ocr: "Running OCR",
+                analysing_images: "Analysing images",
+                indexing: "Indexing",
+                completed: "Completed",
+                failed: "Failed",
+              };
+              const tone =
+                status === "failed"
+                  ? "red"
+                  : status === "completed"
+                    ? "green"
+                    : "amber";
+              return (
+                <div
+                  key={did}
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-subtle/60 text-xs"
+                >
+                  {localPreviews[did] && (
+                    <img
+                      src={localPreviews[did]}
+                      alt={d?.original_filename || "preview"}
+                      className="w-6 h-6 rounded object-cover border border-border"
+                    />
+                  )}
+                  <div className="flex flex-col">
+                    <span className="font-medium text-ink max-w-[160px] truncate">
+                      {d?.original_filename || `Document #${did}`}
+                    </span>
+                    <span className="text-[10px] text-muted">
+                      {statusLabel[status] || status}
+                      {d?.page_count ? ` · ${d.page_count}p` : ""}
+                      {d?.processing_error ? ` · ${d.processing_error.slice(0, 40)}` : ""}
+                    </span>
+                  </div>
+                  <Badge tone={tone}>{statusLabel[status] || status}</Badge>
+                  <button
+                    type="button"
+                    title="Detach from message"
+                    onClick={() =>
+                      setSelectedDocIds((prev) => prev.filter((id) => id !== did))
+                    }
+                    className="text-muted hover:text-ink"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete document permanently"
+                    onClick={() => handleRemoveDocument(did)}
+                    className="text-muted hover:text-red-600"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {selectedDocIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                ["Summarize PDF", "Summarize the attached document(s) with key points and page citations."],
+                ["Search documents", "Search the attached document(s) for key definitions, numbers, and constraints."],
+                ["Extract tables", "Extract all tables from the attached document(s) in Markdown format with page numbers."],
+                ["Explain diagrams", "Explain any charts, screenshots, or technical diagrams in the attached document(s)."],
+              ].map(([label, promptText]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setInput(promptText)}
+                  className="px-2.5 py-1 rounded-full border border-border bg-canvas hover:bg-subtle text-[11px] text-ink/80 transition-colors"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -371,13 +503,14 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         rows={isEmptyState ? 3 : 2}
         value={input}
         onChange={(e) => setInput(e.target.value)}
+        onPaste={handlePaste}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             if (!isStreaming) sendMessage();
           }
         }}
-        placeholder="How can TOM help you today?"
+        placeholder="Write a message..."
         className="w-full resize-none bg-transparent text-[15px] text-ink placeholder:text-muted/75 focus:outline-none leading-relaxed"
       />
 
@@ -386,50 +519,23 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           <input
             ref={fileInputRef}
             type="file"
+            multiple
+            accept=".pdf,.png,.jpg,.jpeg,.docx,.pptx,.xlsx,.txt,.md,.json,.py,.ts,.tsx,.js,.csv"
             className="hidden"
             onChange={handleFileAttach}
           />
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="Attach file or image"
+            title="Attach PDF, image, or paste screenshot (Ctrl+V)"
             className="w-8 h-8 rounded-lg border border-border/80 flex items-center justify-center text-muted hover:text-ink hover:bg-subtle transition-colors"
           >
-            <Paperclip className="w-4 h-4" />
+            <Plus className="w-4 h-4" />
           </button>
-
-          {!forcedProjectId && (
-            <Select
-              className="text-xs bg-subtle/60 border-transparent hover:border-border rounded-lg py-1.5"
-              value={effectiveProjectId ?? ""}
-              onChange={(e) =>
-                setActiveProjectId(e.target.value ? Number(e.target.value) : null)
-              }
-            >
-              <option value="">General context</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          )}
-
-          <Select
-            className="text-xs bg-subtle/60 border-transparent hover:border-border rounded-lg py-1.5"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-          >
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
 
           {projectDocs.length > 0 && (
             <Select
-              className="text-xs bg-subtle/60 border-transparent hover:border-border rounded-lg py-1.5 max-w-[140px]"
+              className="text-xs bg-subtle/60 border-transparent hover:border-border rounded-lg py-1.5 max-w-[160px]"
               value=""
               onChange={(e) => {
                 const idVal = Number(e.target.value);
@@ -438,7 +544,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                 }
               }}
             >
-              <option value="">+ Project doc</option>
+              <option value="">+ Attach document</option>
               {projectDocs.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.original_filename}
@@ -499,10 +605,32 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
 
   return (
     <div
-      className={`flex h-full ${
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (e.dataTransfer.files?.length) {
+          uploadFilesToDocuments(e.dataTransfer.files);
+        }
+      }}
+      className={`flex h-full relative ${
         forcedProjectId ? "min-h-[620px] rounded-xl border border-border bg-canvas overflow-hidden" : ""
       }`}
     >
+      {isDragging && (
+        <div className="absolute inset-0 z-30 bg-canvas/85 backdrop-blur-sm border-2 border-dashed border-accent rounded-xl flex items-center justify-center pointer-events-none">
+          <div className="text-center space-y-1">
+            <div className="font-serif text-xl text-ink">Drop PDFs or images here</div>
+            <div className="text-xs text-muted">
+              Supports PDF, scanned PDF, PNG, JPG, JPEG, DOCX, PPTX, XLSX, and code files
+            </div>
+          </div>
+        </div>
+      )}
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {!isEmptyState && (
@@ -510,11 +638,8 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
             <div className="flex items-center gap-2.5 min-w-0">
               <TomMark className="w-4 h-4 shrink-0" />
               <span className="text-sm font-medium text-ink truncate">
-                TOM AI
+                Pikachu
               </span>
-              <Badge tone="amber">
-                {agents.find((a) => a.id === mode)?.name || mode}
-              </Badge>
             </div>
             <div className="flex items-center gap-1.5">
               <Button size="sm" variant="ghost" onClick={startNewChat}>
@@ -543,7 +668,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                   Back at it, {firstName}
                 </h1>
                 <p className="text-sm text-muted">
-                  TOM AI · Central AI Engineering Assistant powered by NVIDIA Nemotron
+                  How can I help you today?
                 </p>
               </div>
 
@@ -647,9 +772,12 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                       <TomMark className="w-full h-full animate-pulse" />
                     </div>
                     <div className="flex-1 min-w-0 space-y-2">
-                      <div className="text-xs font-medium text-accent">
-                        TOM AI is responding ({provider.toUpperCase()})...
-                      </div>
+                      {!streamingContent && (
+                        <div className="inline-flex items-center gap-2 text-xs text-muted">
+                          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+                          <span>Thinking...</span>
+                        </div>
+                      )}
                       {streamingContent && (
                         <MarkdownRenderer
                           content={streamingContent}
@@ -681,8 +809,13 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               </div>
             </div>
 
-            <div className="px-4 md:px-6 pb-4 pt-2 bg-canvas shrink-0">
-              <div className="max-w-[760px] mx-auto">{composerCard}</div>
+            <div className="px-4 md:px-6 pb-3 pt-2 bg-canvas shrink-0">
+              <div className="max-w-[760px] mx-auto space-y-1.5">
+                {composerCard}
+                <p className="text-[11px] text-center text-muted/75">
+                  Pikachu is AI and can make mistakes. Please double-check responses.
+                </p>
+              </div>
             </div>
           </>
         )}

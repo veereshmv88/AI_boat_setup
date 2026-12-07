@@ -18,7 +18,7 @@ describe("Hackathon AI Frontend", () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
-    expect(screen.getByText("Meet TOM AI")).toBeInTheDocument();
+    expect(screen.getByText("Meet Pikachu")).toBeInTheDocument();
     expect(screen.getAllByText("Sign In").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Create Account")).toBeInTheDocument();
   });
@@ -55,14 +55,7 @@ describe("Hackathon AI Frontend", () => {
     );
 
     expect(screen.getByRole("link", { name: "New Chat" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Projects" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "AI Agents" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tasks" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Documents" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Code Review" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Git Activity" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "AI Usage" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
     const themeBtns = screen.getAllByRole("button", { name: /Dark mode|Light mode/i });
     expect(themeBtns.length).toBeGreaterThanOrEqual(1);

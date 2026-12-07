@@ -76,10 +76,10 @@ export function LoginPage() {
         <div className="flex flex-col items-center text-center space-y-2.5">
           <TomMark className="w-12 h-12" />
           <h1 className="font-serif text-3xl font-normal text-ink tracking-tight">
-            Meet TOM AI
+            Meet Pikachu
           </h1>
           <p className="text-sm text-muted">
-            Your local AI engineering partner powered by NVIDIA Nemotron
+            Your AI assistant for writing, analysis, coding, and documents
           </p>
         </div>
 

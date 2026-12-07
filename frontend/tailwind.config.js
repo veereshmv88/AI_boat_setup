@@ -19,8 +19,8 @@ export default {
         border: "rgb(var(--c-border) / <alpha-value>)",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-        serif: ["Newsreader", "Georgia", "Cambria", "Times New Roman", "serif"],
+        sans: ["Source Sans 3", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        serif: ["Source Serif 4", "Georgia", "Cambria", "Times New Roman", "serif"],
         mono: ["JetBrains Mono", "Consolas", "monospace"],
       },
       boxShadow: {

@@ -115,10 +115,54 @@ export interface DocumentItem {
   original_filename: string;
   content_type: string;
   file_size: number;
+  page_count?: number;
+  processing_status?: string;
+  ocr_confidence?: number | null;
+  processing_error?: string | null;
   chunk_count: number;
+  image_count?: number;
+  table_count?: number;
   summary: string;
   analysis?: { markdown?: string; model?: string };
   created_at: string;
+}
+
+export interface DocumentPageItem {
+  id: number;
+  document_id: number;
+  page_number: number;
+  extracted_text: string;
+  ocr_text: string;
+  ocr_confidence?: number | null;
+  tables: string[][][];
+  has_images: boolean;
+  is_scanned: boolean;
+  needs_vision: boolean;
+  vision_description: string;
+}
+
+export interface DocumentImageItem {
+  id: number;
+  document_id: number;
+  page_number?: number | null;
+  mime_type: string;
+  width: number;
+  height: number;
+  ocr_text: string;
+  ocr_confidence?: number | null;
+  vision_description: string;
+  is_blurry: boolean;
+  preview_url: string;
+}
+
+export interface DocumentSearchHit {
+  chunk_id: number;
+  document_id: number;
+  filename: string;
+  page_number?: number | null;
+  chunk_type: string;
+  content: string;
+  score: number;
 }
 
 export interface ApprovalItem {

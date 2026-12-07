@@ -154,6 +154,10 @@ If you want a local fallback model when offline or rate-limited:
 | `MAX_RESPONSE_TOKENS` | `4096` | Max output tokens requested per completion. |
 | `COMMAND_TIMEOUT_SECONDS` | `45` | Timeout for approved PowerShell commands. |
 | `MAX_OUTPUT_BYTES` | `65536` | Truncation cap for terminal stdout/stderr capture. |
+| `MAX_UPLOAD_MB` | `25` | Max upload size per file (PDF, PNG, JPG, JPEG, Office/text) in MB. |
+| `MAX_PDF_PAGES` | `100` | Maximum PDF page count accepted during extraction. |
+| `NVIDIA_VISION_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Vision-capable NVIDIA model used for diagrams, charts, and screenshots. |
+| `TESSERACT_CMD` | *(auto-detected)* | Optional explicit path to `tesseract.exe` if not in `PATH` or default Windows install dir. |
 
 ---
 
@@ -183,8 +187,11 @@ If you want a local fallback model when offline or rate-limited:
 3. **Approval-Gated Autonomous Actions:**
    - File modifications, non-readonly PowerShell commands, Git branch creation, and Git commits queue interactive **Approval Cards** showing affected files, command previews, and risk levels (`low` / `medium` / `high`) before executing.
    - Destructive system commands, path traversal (`..`), symlink escapes, `.env` access, and automatic `git push` are blocked.
-4. **Documents Intelligence:**
-   - Upload PDF, DOCX, PPTX, XLSX, Markdown, text, source files, or images in **Documents** for chunking, local TF-IDF retrieval, and requirements/roadmap analysis.
+4. **Multimodal Document Intelligence:**
+   - Upload **PDFs** (text-based or scanned), **PNG/JPG/JPEG** images, screenshots, diagrams, flowcharts, DOCX, PPTX, XLSX, Markdown, or source files via **Chat** (drag-and-drop / multi-file attach) or **Documents**.
+   - Uses **PyMuPDF** for page-linked text & embedded image extraction, **pdfplumber** for structured tables, **Tesseract OCR** (with optional **PaddleOCR**) for scanned pages & images, **NVIDIA Vision** (`NVIDIA_VISION_MODEL`) for charts/diagrams, and **SQLite FTS5** for project-isolated search with `[filename, Page X]` citations.
+   - REST endpoints under `/api/documents`: `POST /upload`, `GET /`, `GET /{id}`, `GET /{id}/status`, `GET /{id}/pages`, `GET /{id}/images`, `POST /{id}/reprocess`, `DELETE /{id}`, `POST /search`.
+   - **Local OCR prerequisites:** Install [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) on Windows (or set `TESSERACT_CMD` in `.env`); Python dependencies (`pymupdf`, `pdfplumber`, `pytesseract`, `Pillow`) are listed in `backend/requirements.txt`. Optional `paddleocr` is used automatically if installed.
 5. **AI Usage Analytics & Dark Mode:**
    - Open **AI Usage** in the sidebar to view daily/weekly/monthly token charts, model/project breakdowns, user-defined local budgets & alerts, NVIDIA HTTP 429 rate-limit monitoring, and CSV export.
    - Use the **Dark mode / Light mode** button in the sidebar to switch themes across all pages.

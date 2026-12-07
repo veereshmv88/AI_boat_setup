@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,9 +16,10 @@ from app.agents.registry import (
     get_agent_definition,
 )
 from app.api.deps import get_owned_project
-from app.core.config import get_settings
+from app.core.config import VERIFIED_NVIDIA_MODELS, get_settings
 from app.core.security import get_current_user
 from app.database.session import get_db
+from app.document_intelligence.vision_analyzer import resolve_vision_model
 from app.models.entities import Conversation, Document, Message, Project, User
 from app.schemas.schemas import (
     ChatRequest,
@@ -49,6 +51,43 @@ def _to_message_response(m: Message) -> MessageResponse:
     )
 
 
+_TITLE_FILLER_RE = re.compile(
+    r"^(?:for me|please|pls|kindly|hey|hi|hello|pikachu|can you|could you|would you|will you|"
+    r"give me|give one|give me a|give me an|tell me|show me|explain|describe|help me(?: with)?|"
+    r"i need|i want|how do i|how to|what is|what are|write a|write an|create a|create an|"
+    r"make a|make an|generate a|generate an|find me|suggest a|suggest)\b[\s:,-]*",
+    re.IGNORECASE,
+)
+
+
+def _generate_clean_title(raw_message: str) -> str:
+    """Distill a user's first prompt into a concise, readable sidebar chat title."""
+    line = (raw_message or "").strip().splitlines()[0].strip()
+    line = line.strip("\"'`“”‘’")
+    if not line:
+        return "New Chat"
+
+    cleaned = line
+    for _ in range(5):
+        updated = _TITLE_FILLER_RE.sub("", cleaned).strip(" \t\r\n\"'`“”‘’:-,")
+        if updated == cleaned or not updated:
+            break
+        cleaned = updated
+
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .?!,:;")
+    if not cleaned:
+        cleaned = re.sub(r"\s+", " ", line).strip(" .?!,:;")
+
+    # Capitalize first character while preserving existing acronyms/proper nouns
+    if cleaned and cleaned[0].islower():
+        cleaned = cleaned[0].upper() + cleaned[1:]
+
+    if len(cleaned) > 52:
+        cut = cleaned[:52].rsplit(" ", 1)[0].strip()
+        cleaned = cut if len(cut) >= 16 else cleaned[:52].strip()
+    return cleaned or "New Chat"
+
+
 def _prepare_chat_turn(
     db: Session,
     user: User,
@@ -58,6 +97,15 @@ def _prepare_chat_turn(
     project: Optional[Project] = None
     if payload.project_id is not None:
         project = get_owned_project(db, payload.project_id, user.id)
+    elif payload.document_ids:
+        first_doc = (
+            db.query(Document)
+            .join(Project)
+            .filter(Document.id.in_(payload.document_ids), Project.owner_id == user.id)
+            .first()
+        )
+        if first_doc:
+            project = get_owned_project(db, first_doc.project_id, user.id)
 
     conv: Optional[Conversation] = None
     if payload.conversation_id is not None:
@@ -76,7 +124,7 @@ def _prepare_chat_turn(
     agent = get_agent_definition(payload.mode)
 
     if conv is None:
-        title = payload.message.strip().splitlines()[0][:80] or "New Conversation"
+        title = _generate_clean_title(payload.message)
         conv = Conversation(
             project_id=project.id if project else None,
             user_id=user.id,
@@ -139,7 +187,26 @@ def _prepare_chat_turn(
     )
     system_prompt = f"{agent.system_prompt}\n\n{project_ctx}"
 
-    # Combine text attachments and optional multimodal images
+    # Combine text attachments and optional multimodal images (never send images to a text-only model)
+    vision_ids = {m["id"] for m in VERIFIED_NVIDIA_MODELS if m.get("supports_vision")}
+    has_raw_images = any(att.image_base64 for att in payload.attachments)
+    if payload.document_ids and project:
+        docs_for_vision = (
+            db.query(Document)
+            .filter(Document.project_id == project.id, Document.id.in_(payload.document_ids))
+            .all()
+        )
+        if any(encode_image_document_data_url(d) is not None for d in docs_for_vision):
+            has_raw_images = True
+    else:
+        docs_for_vision = []
+
+    if has_raw_images and chosen_provider == "nvidia" and chosen_model not in vision_ids:
+        vm = resolve_vision_model()
+        if vm:
+            chosen_model = vm
+
+    is_vision_capable = chosen_model in vision_ids or "vl" in chosen_model.lower() or "omni" in chosen_model.lower()
     user_content: Any = payload.message
     extra_text_blocks: List[str] = []
     image_parts: List[Dict[str, Any]] = []
@@ -147,19 +214,13 @@ def _prepare_chat_turn(
     for att in payload.attachments:
         if att.text_excerpt:
             extra_text_blocks.append(f"[Attached file: {att.filename}]\n{att.text_excerpt[:6000]}")
-        if att.image_base64 and ("vl" in chosen_model.lower() or "omni" in chosen_model.lower()):
+        if att.image_base64 and is_vision_capable:
             image_parts.append({"type": "image_url", "image_url": {"url": att.image_base64}})
 
-    if payload.document_ids and project:
-        docs = (
-            db.query(Document)
-            .filter(Document.project_id == project.id, Document.id.in_(payload.document_ids))
-            .all()
-        )
-        for doc in docs:
-            data_url = encode_image_document_data_url(doc)
-            if data_url and ("vl" in chosen_model.lower() or "omni" in chosen_model.lower()):
-                image_parts.append({"type": "image_url", "image_url": {"url": data_url}})
+    for doc in docs_for_vision:
+        data_url = encode_image_document_data_url(doc)
+        if data_url and is_vision_capable:
+            image_parts.append({"type": "image_url", "image_url": {"url": data_url}})
 
     text_body = payload.message
     if extra_text_blocks:

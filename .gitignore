@@ -29,6 +29,8 @@ data/projects/*
 !data/projects/.gitkeep
 data/logs/*
 !data/logs/.gitkeep
+data/desktop_profile/
+desktop/*.ico
 *.db
 *.sqlite
 *.sqlite3

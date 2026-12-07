@@ -1,0 +1,16 @@
+{
+  "name": "Pikachu",
+  "short_name": "Pikachu",
+  "description": "Pikachu AI Assistant",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1B1A18",
+  "theme_color": "#1B1A18",
+  "icons": [
+    {
+      "src": "/tom-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
