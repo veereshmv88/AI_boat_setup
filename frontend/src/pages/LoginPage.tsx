@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Moon, Sun } from "lucide-react";
-import { apiRequest } from "@/services/api";
+import { apiRequest, getApiBaseUrl, setApiBaseUrl } from "@/services/api";
 import { useAppStore } from "@/stores/authStore";
 import type { User } from "@/types";
 import { Button, Card, Input } from "@/components/ui";
@@ -16,6 +16,8 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showServerUrl, setShowServerUrl] = useState(() => Boolean(getApiBaseUrl()));
+  const [serverUrl, setServerUrl] = useState(() => getApiBaseUrl());
 
   const setAuth = useAppStore((s) => s.setAuth);
   const { theme, toggleTheme } = useAppStore();
@@ -193,6 +195,31 @@ export function LoginPage() {
                   ? "Continue to Pikachu"
                   : "Create Local Account"}
             </Button>
+
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => setShowServerUrl((v) => !v)}
+                className="text-[11px] text-muted hover:text-ink underline-offset-2 hover:underline"
+              >
+                {showServerUrl ? "Hide Server URL" : "Connect from Mobile / Remote Server"}
+              </button>
+              {showServerUrl && (
+                <div className="mt-2 text-left">
+                  <label className="block text-[11px] font-medium text-ink/80 mb-1">
+                    Pikachu Backend URL (for Android / remote access)
+                  </label>
+                  <Input
+                    value={serverUrl}
+                    onChange={(e) => {
+                      setServerUrl(e.target.value);
+                      setApiBaseUrl(e.target.value);
+                    }}
+                    placeholder="http://192.168.1.10:8000"
+                  />
+                </div>
+              )}
+            </div>
           </form>
         </Card>
       </div>

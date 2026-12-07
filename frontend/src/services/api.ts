@@ -1,5 +1,34 @@
 import { useAppStore } from "@/stores/authStore";
 
+const API_BASE_KEY = "pikachu_api_base_url";
+
+export function getApiBaseUrl(): string {
+  try {
+    return (localStorage.getItem(API_BASE_KEY) || "").replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+export function setApiBaseUrl(url: string): void {
+  try {
+    const cleaned = url.trim().replace(/\/+$/, "");
+    if (cleaned) {
+      localStorage.setItem(API_BASE_KEY, cleaned);
+    } else {
+      localStorage.removeItem(API_BASE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBaseUrl();
+  return base ? `${base}${path}` : path;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -21,7 +50,7 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const resp = await fetch(path, { ...options, headers });
+  const resp = await fetch(resolveApiUrl(path), { ...options, headers });
   if (resp.status === 401) {
     useAppStore.getState().clearAuth();
   }
@@ -73,7 +102,7 @@ export async function streamChat(
   signal?: AbortSignal
 ): Promise<void> {
   const token = useAppStore.getState().token;
-  const resp = await fetch("/api/chat/stream", {
+  const resp = await fetch(resolveApiUrl("/api/chat/stream"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

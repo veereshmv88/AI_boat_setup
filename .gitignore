@@ -34,6 +34,10 @@ desktop/*.ico
 build/
 dist/
 *.spec
+frontend/android/local.properties
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
 *.db
 *.sqlite
 *.sqlite3

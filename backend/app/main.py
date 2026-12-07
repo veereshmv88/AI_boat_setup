@@ -38,8 +38,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Hackathon AI",
-    description="Local Autonomous AI Engineering Assistant powered by NVIDIA Nemotron",
+    title="Pikachu",
+    description="Pikachu AI Assistant powered by NVIDIA Nemotron",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -47,7 +47,14 @@ app = FastAPI(
 cfg = get_settings()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[cfg.frontend_url, "http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_origins=[
+        cfg.frontend_url,
+        "http://127.0.0.1:3000",
+        "http://localhost:3000",
+        "http://localhost",
+        "https://localhost",
+        "capacitor://localhost",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
