@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Pikachu</string>
+    <string name="title_activity_main">Pikachu</string>
+    <string name="package_name">com.pikachu.ai</string>
+    <string name="custom_url_scheme">com.pikachu.ai</string>
+</resources>

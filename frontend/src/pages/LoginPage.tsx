@@ -193,21 +193,21 @@ export function LoginPage() {
                 ? "Please wait..."
                 : mode === "login"
                   ? "Continue to Pikachu"
-                  : "Create Local Account"}
+                  : "Create Account"}
             </Button>
 
             <div className="pt-1 text-center">
               <button
                 type="button"
                 onClick={() => setShowServerUrl((v) => !v)}
-                className="text-[11px] text-muted hover:text-ink underline-offset-2 hover:underline"
+                className="text-[11px] text-muted/70 hover:text-ink"
               >
-                {showServerUrl ? "Hide Server URL" : "Connect from Mobile / Remote Server"}
+                {showServerUrl ? "Use On-Device Storage" : "Optional: Custom Server URL"}
               </button>
               {showServerUrl && (
                 <div className="mt-2 text-left">
                   <label className="block text-[11px] font-medium text-ink/80 mb-1">
-                    Pikachu Backend URL (for Android / remote access)
+                    Server URL (leave blank for on-device storage)
                   </label>
                   <Input
                     value={serverUrl}

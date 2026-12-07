@@ -1,6 +1,17 @@
 import { useAppStore } from "@/stores/authStore";
+import { handleLocalApiRequest, handleLocalStreamChat } from "./localDevice";
 
 const API_BASE_KEY = "pikachu_api_base_url";
+
+export function isLocalDeviceMode(): boolean {
+  if (getApiBaseUrl()) return false;
+  if (typeof window !== "undefined") {
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+      .Capacitor;
+    if (cap?.isNativePlatform?.()) return true;
+  }
+  return false;
+}
 
 export function getApiBaseUrl(): string {
   try {
@@ -41,6 +52,9 @@ export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  if (isLocalDeviceMode()) {
+    return handleLocalApiRequest<T>(path, options);
+  }
   const token = useAppStore.getState().token;
   const headers = new Headers(options.headers || {});
   if (token) {
@@ -101,6 +115,9 @@ export async function streamChat(
   onEvent: (ev: StreamEvent) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  if (isLocalDeviceMode()) {
+    return handleLocalStreamChat(body, onEvent, signal);
+  }
   const token = useAppStore.getState().token;
   const resp = await fetch(resolveApiUrl("/api/chat/stream"), {
     method: "POST",
