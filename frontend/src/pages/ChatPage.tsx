@@ -648,12 +648,12 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         onChange={(e) => setInput(e.target.value)}
         onPaste={handlePaste}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+          if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             if (!isStreaming) sendMessage();
           }
         }}
-        placeholder="Write a message... (Enter for new line, Ctrl+Enter or Send button to submit)"
+        placeholder="Write a message... (Enter to send, Shift+Enter for new line)"
         className="w-full resize-none bg-transparent text-[15px] text-ink placeholder:text-muted/75 focus:outline-none max-h-[220px] overflow-y-auto leading-relaxed"
       />
 
