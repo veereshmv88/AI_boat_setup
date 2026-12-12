@@ -47,7 +47,12 @@ export function applyThemeClass(theme: ThemeMode): void {
 function loadStoredTheme(): ThemeMode {
   try {
     const raw = localStorage.getItem(THEME_KEY);
-    const resolved: ThemeMode = raw === "dark" ? "dark" : "light";
+    if (raw === "dark" || raw === "light") return raw;
+    const isNative = Boolean(
+      typeof window !== "undefined" &&
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+    const resolved: ThemeMode = isNative ? "dark" : "light";
     applyThemeClass(resolved);
     return resolved;
   } catch {

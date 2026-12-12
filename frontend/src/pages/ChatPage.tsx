@@ -389,7 +389,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   };
 
   const composerCard = (
-    <div className="bg-surface border border-border rounded-2xl shadow-composer p-3.5 transition-shadow focus-within:border-accent/50">
+    <div className="bg-surface border border-border rounded-[26px] px-2.5 py-2 md:rounded-2xl md:p-3.5 shadow-composer transition-shadow focus-within:border-accent/50">
       {(inlineAttachments.length > 0 || selectedDocIds.length > 0 || uploadingCount > 0) && (
         <div className="space-y-2 mb-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -475,7 +475,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           </div>
 
           {selectedDocIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="hidden md:flex flex-wrap items-center gap-1.5">
               {[
                 ["Summarize PDF", "Summarize the attached document(s) with key points and page citations."],
                 ["Search documents", "Search the attached document(s) for key definitions, numbers, and constraints."],
@@ -496,6 +496,54 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         </div>
       )}
 
+      {/* Mobile Claude-style single-row pill composer */}
+      <div className="md:hidden flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title="Attach PDF or image"
+          className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+        <textarea
+          rows={1}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              if (!isStreaming) sendMessage();
+            }
+          }}
+          placeholder="Ask Pikachu"
+          className="flex-1 resize-none bg-transparent text-[15px] text-ink placeholder:text-muted/80 focus:outline-none py-1.5 max-h-28 leading-snug"
+        />
+        {isStreaming ? (
+          <button
+            type="button"
+            onClick={handleStop}
+            title="Stop generating"
+            className="w-9 h-9 rounded-full bg-ink text-canvas flex items-center justify-center shrink-0"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!input.trim()}
+            onClick={() => sendMessage()}
+            title="Send message"
+            className="w-9 h-9 rounded-full bg-ink text-canvas flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0"
+          >
+            <ArrowUp className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Desktop composer */}
+      <div className="hidden md:block">
       <textarea
         rows={isEmptyState ? 3 : 2}
         value={input}
@@ -597,6 +645,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           )}
         </div>
       </div>
+      </div>
     </div>
   );
 
@@ -631,7 +680,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {!isEmptyState && (
-          <div className="px-5 py-2.5 border-b border-border/80 flex items-center justify-between bg-canvas/95 backdrop-blur-sm shrink-0">
+          <div className="hidden lg:flex px-5 py-2.5 border-b border-border/80 items-center justify-between bg-canvas/95 backdrop-blur-sm shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <TomMark className="w-4 h-4 shrink-0" />
               <span className="text-sm font-medium text-ink truncate">

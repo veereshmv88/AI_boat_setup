@@ -6,11 +6,13 @@ import {
   LogOut,
   Menu,
   Moon,
+  MoreVertical,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
   Settings,
+  SquarePen,
   Sun,
   X,
 } from "lucide-react";
@@ -31,6 +33,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, clearAuth, activeProjectId, theme, toggleTheme } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
@@ -58,6 +61,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     .toUpperCase();
 
   const isChatRoute = location.pathname === "/" || location.pathname === "/chat";
+
+  const activeConvId = (() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("conversation");
+    return id ? Number(id) : null;
+  })();
+  const activeConversation = activeConvId
+    ? conversations.find((c) => c.id === activeConvId)
+    : undefined;
+  const mobileTitle =
+    location.pathname === "/documents"
+      ? "Documents"
+      : location.pathname === "/settings"
+        ? "Settings"
+        : activeConversation?.title || "Pikachu";
 
   const filteredConversations = searchQuery.trim()
     ? conversations.filter((c) =>
@@ -312,26 +330,81 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <header className="lg:hidden h-12 px-4 bg-canvas border-b border-border flex items-center justify-between shrink-0">
+        <header className="lg:hidden h-14 px-3 bg-canvas flex items-center justify-between gap-2 shrink-0 relative z-20">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="p-1.5 rounded-lg text-muted hover:bg-subtle"
+            aria-label="Open menu"
+            className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-1.5">
-            <TomMark className="w-5 h-5" />
-            <span className="font-serif text-base font-medium text-ink">Pikachu</span>
+
+          <div className="flex-1 min-w-0 px-1 text-center">
+            <span className="text-[15px] font-medium text-ink truncate block">
+              {mobileTitle}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink"
-            title="Toggle theme"
-          >
-            {theme === "dark" ? <Sun className="w-4 h-4 text-accent" /> : <Moon className="w-4 h-4" />}
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                navigate("/chat");
+              }}
+              aria-label="New chat"
+              title="New chat"
+              className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle"
+            >
+              <SquarePen className="w-4 h-4" />
+            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                aria-label="More options"
+                className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+              {mobileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-44 rounded-xl border border-border bg-surface shadow-lg py-1.5 z-50 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleTheme();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink hover:bg-subtle flex items-center gap-2"
+                  >
+                    {theme === "dark" ? <Sun className="w-3.5 h-3.5 text-accent" /> : <Moon className="w-3.5 h-3.5" />}
+                    {theme === "dark" ? "Light mode" : "Dark mode"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate("/documents");
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink hover:bg-subtle flex items-center gap-2"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-muted" /> Documents
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate("/settings");
+                    }}
+                    className="w-full px-3 py-2 text-left text-ink hover:bg-subtle flex items-center gap-2"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-muted" /> API Keys &amp; Limits
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </header>
 
         <main
