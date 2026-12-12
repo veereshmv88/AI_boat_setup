@@ -197,10 +197,26 @@ export function MarkdownRenderer({
   onOpenArtifact?: (title: string, lang: string, code: string) => void;
 }) {
   return (
-    <div className="markdown-body break-words">
+    <div className="markdown-body w-full max-w-full overflow-hidden break-words">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          table({ children }) {
+            return (
+              <div className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-surface/40 my-3.5">
+                <table className="w-full text-[13px] border-collapse m-0">
+                  {children}
+                </table>
+              </div>
+            );
+          },
+          pre({ children }) {
+            return (
+              <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-subtle/45 p-3.5 my-3 text-[12.5px] font-mono leading-relaxed">
+                {children}
+              </pre>
+            );
+          },
           code({ className, children, ...props }) {
             const match = /language-([\w-]+)/.exec(className || "");
             const codeText = String(children).replace(/\n$/, "");
@@ -215,7 +231,7 @@ export function MarkdownRenderer({
             }
             return (
               <code
-                className="px-1.5 py-0.5 rounded bg-subtle border border-border/80 font-mono text-[12.5px] text-ink"
+                className="px-1.5 py-0.5 rounded bg-subtle border border-border/80 font-mono text-[12.5px] text-ink break-words"
                 {...props}
               >
                 {children}

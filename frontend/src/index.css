@@ -50,18 +50,22 @@ html.dark {
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
-  @apply font-serif font-medium text-ink mt-5 mb-2 tracking-tight;
+  @apply font-serif font-medium text-ink mt-5 mb-2 tracking-tight leading-snug;
 }
 .markdown-body h1 { @apply text-xl; }
 .markdown-body h2 { @apply text-lg; }
 .markdown-body h3 { @apply text-base; }
-.markdown-body p { @apply text-[15px] leading-[1.65] my-2.5 text-ink/90; }
-.markdown-body ul { @apply list-disc pl-5 my-2.5 space-y-1.5 text-[15px] leading-[1.6] text-ink/90; }
-.markdown-body ol { @apply list-decimal pl-5 my-2.5 space-y-1.5 text-[15px] leading-[1.6] text-ink/90; }
-.markdown-body table { @apply w-full text-xs border-collapse my-3 rounded-lg overflow-hidden; }
-.markdown-body th, .markdown-body td { @apply border border-border px-3 py-2 text-left; }
-.markdown-body th { @apply bg-subtle font-medium text-ink; }
+.markdown-body p { @apply text-[15px] leading-[1.65] my-2.5 text-ink/90 break-words; }
+.markdown-body ul { @apply list-disc pl-5 my-2.5 space-y-2 text-[15px] leading-[1.65] text-ink/90; }
+.markdown-body ol { @apply list-decimal pl-5 my-2.5 space-y-2 text-[15px] leading-[1.65] text-ink/90; }
+.markdown-body li { @apply break-words; }
+.markdown-body li > ul,
+.markdown-body li > ol { @apply mt-1.5 mb-1; }
+.markdown-body th, .markdown-body td { @apply border-b border-r last:border-r-0 border-border px-3 py-2 text-left align-top; }
+.markdown-body tr:last-child td { @apply border-b-0; }
+.markdown-body th { @apply bg-subtle/80 font-semibold text-ink whitespace-nowrap; }
 .markdown-body blockquote { @apply border-l-2 border-accent pl-3.5 text-muted italic my-3; }
+.markdown-body hr { @apply border-border my-4; }
 
 ::-webkit-scrollbar {
   width: 6px;

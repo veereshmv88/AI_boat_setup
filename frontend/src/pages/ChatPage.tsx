@@ -841,13 +841,13 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           </div>
         ) : (
           <>
-            <div ref={messagesAreaRef} className="flex-1 overflow-y-auto px-4 md:px-6 py-6">
-              <div className="max-w-[760px] mx-auto space-y-7">
+            <div ref={messagesAreaRef} className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 md:px-6 py-4 md:py-6">
+              <div className="w-full max-w-[760px] mx-auto space-y-6">
                 {messages.map((m, idx) =>
                   m.role === "user" ? (
-                    <div key={m.id} className="flex justify-end">
-                      <div className="max-w-[82%] rounded-2xl bg-subtle px-4 py-3 text-[15px] text-ink leading-relaxed">
-                        <div className="whitespace-pre-wrap">{m.content}</div>
+                    <div key={m.id} className="flex justify-end w-full">
+                      <div className="max-w-[85%] rounded-2xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden">
+                        <div className="whitespace-pre-wrap break-words">{m.content}</div>
                         {m.attachments?.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1">
                             {m.attachments.map((a, i) => (
@@ -858,15 +858,13 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                       </div>
                     </div>
                   ) : (
-                    <div key={m.id} className="group flex items-start gap-3.5">
-                      <div className="w-7 h-7 rounded-full bg-surface border border-border flex items-center justify-center shrink-0 mt-0.5 p-1">
+                    <div key={m.id} className="group flex items-start gap-3.5 w-full min-w-0">
+                      <div className="hidden md:flex w-7 h-7 rounded-full bg-surface border border-border items-center justify-center shrink-0 mt-0.5 p-1">
                         <TomMark className="w-full h-full" />
                       </div>
-                      <div className="flex-1 min-w-0 space-y-2">
-                        <div className="flex items-center gap-2 text-xs text-muted">
+                      <div className="flex-1 min-w-0 max-w-full space-y-1.5">
+                        <div className="hidden md:flex items-center gap-2 text-xs text-muted">
                           <span className="font-medium text-ink">Pikachu</span>
-                          <span>·</span>
-                          <span>{m.mode || "general"}</span>
                           {m.latency_ms > 0 && (
                             <span className="text-[11px]">
                               · {m.tokens_completion} tok · {m.latency_ms}ms
