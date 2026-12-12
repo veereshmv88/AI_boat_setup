@@ -66,6 +66,22 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def _estimate_message_tokens(content: Any) -> int:
+    if isinstance(content, str):
+        return estimate_tokens(content)
+    if isinstance(content, list):
+        total = 0
+        for part in content:
+            if isinstance(part, dict):
+                if part.get("type") == "text":
+                    total += estimate_tokens(str(part.get("text", "")))
+                elif part.get("type") == "image_url":
+                    # Fixed visual token budget; never count raw base64 string length
+                    total += 1024
+        return total
+    return estimate_tokens(str(content))
+
+
 def trim_history_to_budget(
     system_prompt: str,
     history: List[Dict[str, Any]],
@@ -75,9 +91,7 @@ def trim_history_to_budget(
 ) -> List[Dict[str, Any]]:
     """Keep system prompt, latest user message, and as much recent history as fits the budget."""
     budget = max(1000, max_context_tokens - max_response_tokens)
-    used = estimate_tokens(system_prompt) + estimate_tokens(
-        user_message if isinstance(user_message, str) else str(user_message)
-    )
+    used = estimate_tokens(system_prompt) + _estimate_message_tokens(user_message)
 
     kept_reversed: List[Dict[str, Any]] = []
     for msg in reversed(history):

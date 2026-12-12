@@ -95,6 +95,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const skipNextFetchRef = useRef(false);
 
   useEffect(() => {
     const q = searchParams.get("conversation");
@@ -127,20 +128,12 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   });
 
   useEffect(() => {
-    setSelectedDocIds([]);
-  }, [effectiveProjectId]);
-
-  useEffect(() => {
-    if (settings && !model) {
-      setModel(
-        provider === "ollama" ? settings.ollama_model : settings.nvidia_model
-      );
-    }
-  }, [settings, provider, model]);
-
-  useEffect(() => {
     if (!conversationId) {
       setMessages([]);
+      return;
+    }
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
       return;
     }
     apiRequest<Conversation & { messages: Message[] }>(
@@ -180,7 +173,8 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       if (effectiveProjectId) {
         fd.append("project_id", String(effectiveProjectId));
       }
-      fd.append("background", "true");
+      const hasOnlySmallOrImages = arr.every((f) => f.type.startsWith("image/") || f.size < 500_000);
+      fd.append("background", hasOnlySmallOrImages ? "false" : "true");
       const previewPromises = arr.map(
         (file) =>
           new Promise<{ name: string; dataUrl?: string }>((resolve) => {
@@ -299,7 +293,10 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         (ev) => {
           if (ev.type === "meta" && ev.conversation_id) {
             activeConvId = ev.conversation_id;
-            setConversationId(ev.conversation_id);
+            if (ev.conversation_id !== conversationId) {
+              skipNextFetchRef.current = true;
+              setConversationId(ev.conversation_id);
+            }
             if (!forcedProjectId) {
               setSearchParams({ conversation: String(ev.conversation_id) });
             }

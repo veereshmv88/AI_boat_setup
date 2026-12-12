@@ -642,3 +642,28 @@ def test_15_nvidia_vision_api_failure_graceful_fallback(doc_client_and_db):
     assert "RESILIENT" in images[0]["ocr_text"].upper()
     assert doc["processing_error"] is not None
     assert "rate limit" in doc["processing_error"].lower() or "unavailable" in doc["processing_error"].lower()
+
+
+# 16. Multi-turn history retention with large multimodal image payload
+def test_16_trim_history_preserves_turns_with_large_image():
+    from app.services.ai_gateway import trim_history_to_budget
+
+    huge_b64 = "data:image/png;base64," + ("A" * 400_000)
+    history = [
+        {"role": "user", "content": "Explain Python course"},
+        {"role": "assistant", "content": "Module 1 covers variables, loops, and functions."},
+    ]
+    user_msg = [
+        {"type": "text", "text": "Give next content"},
+        {"type": "image_url", "image_url": {"url": huge_b64}},
+    ]
+    msgs = trim_history_to_budget(
+        system_prompt="You are Pikachu.",
+        history=history,
+        user_message=user_msg,
+        max_context_tokens=16000,
+        max_response_tokens=4096,
+    )
+    assert len(msgs) == 4
+    assert msgs[1]["content"] == "Explain Python course"
+    assert "Module 1" in msgs[2]["content"]

@@ -66,6 +66,7 @@ interface LocalConversation {
   title: string;
   mode: string;
   model: string;
+  document_ids?: number[];
   created_at: string;
   updated_at: string;
   messages: LocalMessage[];
@@ -107,6 +108,40 @@ function writeJson(key: string, value: unknown): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+async function compressImageToDataUrl(file: File): Promise<string> {
+  const rawDataUrl = await new Promise<string>((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => resolve("");
+    r.readAsDataURL(file);
+  });
+  if (!rawDataUrl || typeof document === "undefined") return rawDataUrl;
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(rawDataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
+}
 function maskKey(secret: string): string {
   if (!secret) return "";
   if (secret.length <= 10) return "*".repeat(secret.length);
@@ -355,13 +390,7 @@ export async function handleLocalApiRequest<T>(
     const created: LocalDoc[] = [];
     for (const file of files) {
       const isImg = file.type.startsWith("image/");
-      const dataUrl = isImg
-        ? await new Promise<string>((resolve) => {
-            const r = new FileReader();
-            r.onload = () => resolve(String(r.result || ""));
-            r.readAsDataURL(file);
-          })
-        : undefined;
+      const dataUrl = isImg ? await compressImageToDataUrl(file) : undefined;
       const textBody = !isImg && file.size < 400_000 ? await file.text().catch(() => "") : "";
       const doc: LocalDoc = {
         id: Date.now() + Math.floor(Math.random() * 1000),
@@ -472,10 +501,15 @@ export async function handleLocalStreamChat(
   onEvent({ type: "meta", conversation_id: conv.id });
 
   // Build OpenAI-compatible payload (include attached images or text docs from local storage)
-  const docIds = Array.isArray(body.document_ids) ? (body.document_ids as number[]) : [];
+  const requestedDocIds = Array.isArray(body.document_ids) ? (body.document_ids as number[]) : [];
+  if (requestedDocIds.length > 0) {
+    conv.document_ids = Array.from(new Set([...(conv.document_ids || []), ...requestedDocIds]));
+  }
+  const activeDocIds = requestedDocIds.length > 0 ? requestedDocIds : conv.document_ids || [];
   const allDocs = readJson<LocalDoc[]>(LOCAL_DOCS_KEY, []);
-  const attachedDocs = allDocs.filter((d) => docIds.includes(d.id));
-  const hasImage = attachedDocs.some((d) => Boolean(d.data_url));
+  const attachedDocs = allDocs.filter((d) => activeDocIds.includes(d.id));
+  const imageDocs = attachedDocs.filter((d) => d.data_url);
+  const hasImage = imageDocs.length > 0;
   const effectiveModel =
     hasImage && !chosenModel.includes("-vl-") && !chosenModel.includes("omni")
       ? "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -486,17 +520,23 @@ export async function handleLocalStreamChat(
     .map((d) => `[Document: ${d.original_filename}]\n${d.extracted_text.slice(0, 6000)}`)
     .join("\n\n");
 
+  const priorMessages = conv.messages.slice(-25, -1).map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
+
   const apiMessages: Array<Record<string, unknown>> = [
     {
       role: "system",
       content:
-        "Your name is Pikachu, a helpful, thoughtful AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. Answer clearly and directly." +
+        "Your name is Pikachu, a helpful, thoughtful AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
+        "Always read the full conversation history carefully and maintain continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or refers to earlier messages, continue directly from the previous turns. " +
+        "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts." +
         (docTextContext ? `\n\nAttached document content:\n${docTextContext}` : ""),
     },
-    ...conv.messages.slice(-12, -1).map((m) => ({ role: m.role, content: m.content })),
+    ...priorMessages,
   ];
 
-  const imageDocs = attachedDocs.filter((d) => d.data_url);
   if (imageDocs.length > 0) {
     apiMessages.push({
       role: "user",
