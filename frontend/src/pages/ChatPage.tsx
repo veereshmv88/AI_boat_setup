@@ -856,11 +856,8 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
             </div>
 
             <div className="px-4 md:px-6 pb-3 pt-2 bg-canvas shrink-0">
-              <div className="max-w-[760px] mx-auto space-y-1.5">
+              <div className="max-w-[760px] mx-auto">
                 {composerCard}
-                <p className="text-[11px] text-center text-muted/75">
-                  Pikachu is AI and can make mistakes. Please double-check responses.
-                </p>
               </div>
             </div>
           </>
