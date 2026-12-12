@@ -370,6 +370,16 @@ export async function handleLocalApiRequest<T>(
       if (!found) throw new Error("Conversation not found.");
       return found as T;
     }
+    if (method === "PATCH") {
+      const idx = convs.findIndex((c) => c.id === cid);
+      if (idx === -1) throw new Error("Conversation not found.");
+      const newTitle = String(bodyObj.title || "").trim().slice(0, 120);
+      if (!newTitle) throw new Error("Title cannot be empty.");
+      convs[idx] = { ...convs[idx], title: newTitle, updated_at: new Date().toISOString() };
+      writeJson(LOCAL_CONVS_KEY, convs);
+      const { messages: _m, ...rest } = convs[idx];
+      return rest as T;
+    }
     if (method === "DELETE") {
       writeJson(
         LOCAL_CONVS_KEY,
@@ -520,7 +530,7 @@ export async function handleLocalStreamChat(
     .map((d) => `[Document: ${d.original_filename}]\n${d.extracted_text.slice(0, 6000)}`)
     .join("\n\n");
 
-  const priorMessages = conv.messages.slice(-25, -1).map((m) => ({
+  const priorMessages = conv.messages.slice(-61, -1).map((m) => ({
     role: m.role,
     content: m.content,
   }));
@@ -529,8 +539,9 @@ export async function handleLocalStreamChat(
     {
       role: "system",
       content:
-        "Your name is Pikachu, a helpful, thoughtful AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
-        "Always read the full conversation history carefully and maintain continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or refers to earlier messages, continue directly from the previous turns. " +
+        "Your name is Pikachu, a deeply knowledgeable, thoughtful, and thorough AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
+        "Always read the ENTIRE conversation history carefully and maintain full continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or references earlier messages or quoted text, build directly on everything discussed so far. " +
+        "Provide comprehensive, advanced, well-structured, and deeply detailed explanations with clear examples, edge cases, and practical depth rather than shallow summaries. " +
         "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts." +
         (docTextContext ? `\n\nAttached document content:\n${docTextContext}` : ""),
     },
@@ -563,7 +574,7 @@ export async function handleLocalStreamChat(
       model: effectiveModel,
       messages: apiMessages,
       temperature: 0.5,
-      max_tokens: 4096,
+      max_tokens: 8192,
       stream: false,
     }),
     signal,

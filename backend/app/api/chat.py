@@ -491,6 +491,39 @@ def get_conversation(
     )
 
 
+@router.patch("/api/conversations/{conversation_id}", response_model=ConversationResponse)
+def rename_conversation(
+    conversation_id: int,
+    payload: Dict[str, Any],
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conv = (
+        db.query(Conversation)
+        .filter(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    new_title = str(payload.get("title") or "").strip()[:120]
+    if not new_title:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title cannot be empty.")
+    conv.title = new_title
+    db.commit()
+    db.refresh(conv)
+    return ConversationResponse(
+        id=conv.id,
+        project_id=conv.project_id,
+        user_id=conv.user_id,
+        title=conv.title,
+        mode=conv.mode,
+        model=conv.model,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        message_count=len(conv.messages),
+    )
+
+
 @router.delete("/api/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(
     conversation_id: int,

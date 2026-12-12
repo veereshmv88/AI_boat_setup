@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Check,
   FileText,
   LogOut,
   Menu,
@@ -9,6 +10,7 @@ import {
   MoreVertical,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -34,6 +36,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const longPressTimerRef = useRef<number | null>(null);
+  const queryClient = useQueryClient();
   const { user, clearAuth, activeProjectId, theme, toggleTheme } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
@@ -76,6 +82,42 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       : location.pathname === "/settings"
         ? "Settings"
         : activeConversation?.title || "Pikachu";
+
+  const handleStartRename = (conv: Conversation) => {
+    setRenamingId(conv.id);
+    setRenameDraft(conv.title);
+  };
+
+  const handleSaveRename = async (convId: number) => {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenamingId(null);
+      return;
+    }
+    try {
+      await apiRequest(`/api/conversations/${convId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: trimmed }),
+      });
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    } finally {
+      setRenamingId(null);
+    }
+  };
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const startLongPress = (conv: Conversation) => {
+    clearLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      handleStartRename(conv);
+    }, 500);
+  };
 
   const filteredConversations = searchQuery.trim()
     ? conversations.filter((c) =>
@@ -233,25 +275,86 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {searchQuery ? "No matching chats" : "No chats yet"}
                 </div>
               ) : (
-                filteredConversations.slice(0, 20).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      navigate(`/chat?conversation=${c.id}`);
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] transition-colors truncate",
-                      location.search.includes(`conversation=${c.id}`)
-                        ? "bg-subtle text-ink font-medium"
-                        : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
-                    )}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-muted/50 shrink-0" />
-                    <span className="truncate">{c.title}</span>
-                  </button>
-                ))
+                filteredConversations.slice(0, 30).map((c) =>
+                  renamingId === c.id ? (
+                    <div key={c.id} className="flex items-center gap-1 px-1.5 py-1">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleSaveRename(c.id);
+                          } else if (e.key === "Escape") {
+                            setRenamingId(null);
+                          }
+                        }}
+                        autoFocus
+                        className="flex-1 min-w-0 rounded-md border border-accent bg-surface px-2 py-1 text-xs text-ink focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveRename(c.id)}
+                        title="Save title"
+                        className="p-1 rounded text-accent hover:bg-subtle"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingId(null)}
+                        title="Cancel"
+                        className="p-1 rounded text-muted hover:bg-subtle"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={c.id}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        handleStartRename(c);
+                      }}
+                      onTouchStart={() => startLongPress(c)}
+                      onTouchEnd={clearLongPress}
+                      onTouchMove={clearLongPress}
+                      onMouseDown={() => startLongPress(c)}
+                      onMouseUp={clearLongPress}
+                      onMouseLeave={clearLongPress}
+                      className={cn(
+                        "group w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[12.5px] transition-colors select-none",
+                        location.search.includes(`conversation=${c.id}`)
+                          ? "bg-subtle text-ink font-medium"
+                          : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileOpen(false);
+                          navigate(`/chat?conversation=${c.id}`);
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-muted/50 shrink-0" />
+                        <span className="truncate">{c.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartRename(c);
+                        }}
+                        title="Rename chat"
+                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted hover:text-ink transition-opacity"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )
+                )
               )}
             </div>
           </div>

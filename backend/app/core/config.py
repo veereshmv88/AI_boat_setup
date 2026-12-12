@@ -97,8 +97,8 @@ class Settings(BaseSettings):
     ollama_model: str = Field(default="llama3.2")
     ollama_enabled: bool = Field(default=False)
 
-    max_context_tokens: int = Field(default=16000)
-    max_response_tokens: int = Field(default=4096)
+    max_context_tokens: int = Field(default=64000)
+    max_response_tokens: int = Field(default=8192)
     command_timeout_seconds: int = Field(default=45)
     max_output_bytes: int = Field(default=65536)
 
