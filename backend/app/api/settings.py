@@ -135,21 +135,21 @@ async def test_provider(
         if not s.gemini_api_key:
             return {"ok": False, "message": "Please enter and save your Gemini API key first."}
         async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-                headers={"Content-Type": "application/json", "x-goog-api-key": s.gemini_api_key},
-                json={"contents": [{"parts": [{"text": "Reply with: Connected"}]}]},
+            resp = await client.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": s.gemini_api_key},
             )
-        if resp.status_code in (401, 403):
-            return {"ok": False, "message": "Gemini authentication failed (401/403). Please verify your Gemini API key."}
+        if resp.status_code in (400, 401, 403):
+            return {"ok": False, "message": f"Gemini authentication failed ({resp.status_code}). Please verify your Gemini API key."}
         if resp.status_code == 429:
             return {"ok": False, "message": "Gemini API key is valid, but quota/rate limit (429) was exceeded."}
         if resp.status_code >= 400:
             return {"ok": False, "message": f"Gemini returned HTTP {resp.status_code}: {resp.text[:160]}"}
         data = resp.json()
-        txt = (
-            ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}]
-        )[0].get("text", "Connected")
-        return {"ok": True, "message": "Gemini API key connected!", "sample_reply": str(txt).strip()[:80]}
+        models = data.get("models") or []
+        return {
+            "ok": True,
+            "message": f"Gemini API key connected! ({len(models)} models available)",
+        }
 
     return await ai_gateway.test_connection(provider=payload.provider, model=payload.model)

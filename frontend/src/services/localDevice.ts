@@ -304,22 +304,18 @@ export async function handleLocalApiRequest<T>(
       }
       try {
         const resp = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+          "https://generativelanguage.googleapis.com/v1beta/models",
           {
-            method: "POST",
+            method: "GET",
             headers: {
-              "Content-Type": "application/json",
               "x-goog-api-key": s.gemini_api_key,
             },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: "Reply with: Connected" }] }],
-            }),
           }
         );
-        if (resp.status === 401 || resp.status === 403) {
+        if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
           return {
             ok: false,
-            message: "Gemini authentication failed (401/403). Please verify your Gemini API key.",
+            message: `Gemini authentication failed (${resp.status}). Please verify your Gemini API key.`,
           } as T;
         }
         if (resp.status === 429) {
@@ -332,11 +328,10 @@ export async function handleLocalApiRequest<T>(
           return { ok: false, message: `Gemini returned HTTP ${resp.status}` } as T;
         }
         const data = await resp.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "Connected";
+        const models = Array.isArray(data?.models) ? data.models : [];
         return {
           ok: true,
-          message: "Gemini API key connected!",
-          sample_reply: String(reply).trim().slice(0, 80),
+          message: `Gemini API key connected! (${models.length} models available)`,
         } as T;
       } catch (err) {
         return {
@@ -538,32 +533,50 @@ function isImageGenerationIntent(prompt: string): boolean {
 }
 
 async function generateImageWithGemini(apiKey: string, prompt: string): Promise<string> {
-  const resp = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ["TEXT", "IMAGE"],
+  const candidateModels = [
+    "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview",
+    "gemini-2.5-flash-image",
+  ];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let data: any = null;
+  let lastError = "";
+  for (const modelName of candidateModels) {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
-      }),
-    }
-  );
-  if (resp.status === 429) {
-    throw new Error(
-      "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["TEXT", "IMAGE"],
+          },
+        }),
+      }
     );
+    if (resp.status === 404) {
+      lastError = await resp.text().catch(() => "");
+      continue;
+    }
+    if (resp.status === 429) {
+      throw new Error(
+        "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
+      );
+    }
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 200)}`);
+    }
+    data = await resp.json();
+    break;
   }
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => "");
-    throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 200)}`);
+  if (!data) {
+    throw new Error(`No supported Gemini image model was available (404): ${lastError.slice(0, 200)}`);
   }
-  const data = await resp.json();
   const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
     text?: string;
     inlineData?: { mimeType?: string; data?: string };

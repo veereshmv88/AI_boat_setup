@@ -112,25 +112,39 @@ def _build_gemini_image_prompt(messages: List[Dict[str, Any]], user_prompt: str)
 
 
 async def _generate_image_with_gemini(api_key: str, prompt: str) -> str:
+    candidate_models = [
+        "gemini-3.1-flash-image-preview",
+        "gemini-3-pro-image-preview",
+        "gemini-2.5-flash-image",
+    ]
+    last_error = ""
+    data: Dict[str, Any] = {}
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
-            },
-        )
-    if resp.status_code == 429:
-        raise RuntimeError(
-            "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
-        )
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:220]}")
-    data = resp.json()
+        for model_name in candidate_models:
+            resp = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+                },
+            )
+            if resp.status_code == 404:
+                last_error = resp.text[:220]
+                continue
+            if resp.status_code == 429:
+                raise RuntimeError(
+                    "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
+                )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:220]}")
+            data = resp.json()
+            break
+        else:
+            raise RuntimeError(f"No supported Gemini image model was available (404): {last_error}")
     parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
     blocks: List[str] = []
     for part in parts:
