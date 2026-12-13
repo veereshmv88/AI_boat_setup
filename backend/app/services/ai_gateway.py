@@ -338,6 +338,27 @@ class AIGateway:
         )
         return int(val or 0)
 
+    def _extract_from_reasoning(self, reasoning_text: str) -> str:
+        """If a reasoning model exhausts tokens before emitting content, recover any SVG/Mermaid/final answer."""
+        txt = (reasoning_text or "").strip()
+        if not txt:
+            return ""
+        import re as _re
+
+        block = _re.search(r"```(?:svg|mermaid|html)\b[\s\S]*?```", txt, _re.IGNORECASE)
+        if block:
+            return block.group(0).strip()
+        svg_match = _re.search(r"<svg[\s>][\s\S]*?</svg>", txt, _re.IGNORECASE)
+        if svg_match:
+            return f"```svg\n{svg_match.group(0).strip()}\n```"
+        return ""
+
+    def _effective_max_tokens(self, chosen_model: str, requested_max: int) -> int:
+        low = (chosen_model or "").lower()
+        if "super" in low or "reasoning" in low or "ultra" in low:
+            return max(requested_max, 16384)
+        return requested_max
+
     async def complete_chat(
         self,
         messages: List[Dict[str, Any]],
@@ -350,7 +371,7 @@ class AIGateway:
         settings = get_settings()
         client, default_model, resolved_provider = self._build_client(provider)
         chosen_model = model or default_model
-        max_out = max_tokens or settings.max_response_tokens
+        max_out = self._effective_max_tokens(chosen_model, max_tokens or settings.max_response_tokens)
 
         last_exc: Optional[Exception] = None
         retries_used = 0
@@ -367,6 +388,24 @@ class AIGateway:
                 choice = resp.choices[0]
                 content = choice.message.content or ""
                 reasoning = getattr(choice.message, "reasoning_content", None) or ""
+                if not content.strip() and reasoning:
+                    recovered = self._extract_from_reasoning(reasoning)
+                    if recovered:
+                        content = recovered
+                    else:
+                        try:
+                            retry_resp = await client.chat.completions.create(
+                                model=chosen_model,
+                                messages=messages,
+                                temperature=temperature,
+                                max_tokens=max_out,
+                                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                            )
+                            content = retry_resp.choices[0].message.content or ""
+                        except Exception:
+                            pass
+                    if not content.strip():
+                        content = reasoning[-2000:].strip()
                 usage = getattr(resp, "usage", None)
                 usage_avail = usage is not None
                 p_tok = int(getattr(usage, "prompt_tokens", 0) or 0) if usage_avail else 0
@@ -443,7 +482,7 @@ class AIGateway:
         settings = get_settings()
         client, default_model, resolved_provider = self._build_client(provider)
         chosen_model = model or default_model
-        max_out = max_tokens or settings.max_response_tokens
+        max_out = self._effective_max_tokens(chosen_model, max_tokens or settings.max_response_tokens)
 
         last_exc: Optional[Exception] = None
         retries_used = 0
@@ -502,11 +541,35 @@ class AIGateway:
 
                 latency_ms = int((time.perf_counter() - start) * 1000)
                 joined = "".join(full_content)
+                reasoning_joined = "".join(full_reasoning)
+                if not joined.strip():
+                    recovered = self._extract_from_reasoning(reasoning_joined)
+                    if recovered:
+                        joined = recovered
+                        yield {"type": "delta", "text": joined}
+                    else:
+                        try:
+                            retry_resp = await client.chat.completions.create(
+                                model=chosen_model,
+                                messages=messages,
+                                temperature=temperature,
+                                max_tokens=max_out,
+                                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+                            )
+                            retry_txt = (retry_resp.choices[0].message.content or "").strip()
+                            if retry_txt:
+                                joined = retry_txt
+                                yield {"type": "delta", "text": joined}
+                        except Exception:
+                            pass
+                    if not joined.strip() and reasoning_joined.strip():
+                        joined = reasoning_joined[-2000:].strip()
+                        yield {"type": "delta", "text": joined}
 
                 yield {
                     "type": "done",
                     "content": joined,
-                    "reasoning_content": "".join(full_reasoning),
+                    "reasoning_content": reasoning_joined,
                     "provider": resolved_provider,
                     "model": chosen_model,
                     "prompt_tokens": prompt_tokens if usage_available else 0,

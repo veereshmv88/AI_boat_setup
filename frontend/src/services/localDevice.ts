@@ -974,7 +974,7 @@ export async function handleLocalStreamChat(
       model: effectiveModel,
       messages: apiMessages,
       temperature: 0.5,
-      max_tokens: 8192,
+      max_tokens: 16384,
       stream: false,
     }),
     signal,
