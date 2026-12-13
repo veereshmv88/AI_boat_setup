@@ -221,7 +221,7 @@ function SvgDiagramBlock({
         </pre>
       ) : (
         <div
-          className="p-4 overflow-x-auto flex justify-center [&>svg]:max-w-full [&>svg]:h-auto"
+          className="p-4 overflow-x-auto flex justify-center select-none [&>svg]:max-w-full [&>svg]:h-auto"
           dangerouslySetInnerHTML={{ __html: safeSvg }}
         />
       )}
