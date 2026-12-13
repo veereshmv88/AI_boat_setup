@@ -57,6 +57,8 @@ html.dark {
 .markdown-body h3 { @apply text-lg; }
 .markdown-body p { @apply text-[16.5px] leading-[1.7] my-2.5 text-ink/90 break-words; }
 .markdown-body ul { @apply list-disc pl-5 my-2.5 space-y-2 text-[16.5px] leading-[1.7] text-ink/90; }
+.markdown-body ul.contains-task-list { @apply list-none pl-0 space-y-2; }
+.markdown-body li.task-list-item { @apply list-none relative pl-6; }
 .markdown-body ol { @apply list-decimal pl-5 my-2.5 space-y-2 text-[16.5px] leading-[1.7] text-ink/90; }
 .markdown-body li { @apply break-words; }
 .markdown-body li > ul,

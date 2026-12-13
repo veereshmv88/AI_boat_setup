@@ -311,6 +311,40 @@ function CodeBlock({
   );
 }
 
+function ChecklistCheckbox({
+  storageKey,
+  defaultChecked,
+}: {
+  storageKey: string;
+  defaultChecked: boolean;
+}) {
+  const [isChecked, setIsChecked] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved !== null ? saved === "true" : defaultChecked;
+    } catch {
+      return defaultChecked;
+    }
+  });
+
+  return (
+    <input
+      type="checkbox"
+      checked={isChecked}
+      onChange={(e) => {
+        const next = e.target.checked;
+        setIsChecked(next);
+        try {
+          localStorage.setItem(storageKey, String(next));
+        } catch {
+          // ignore storage errors
+        }
+      }}
+      className="absolute left-0 top-1.5 h-4 w-4 cursor-pointer rounded border-border accent-accent"
+    />
+  );
+}
+
 export function MarkdownRenderer({
   content,
   onOpenArtifact,
@@ -319,12 +353,37 @@ export function MarkdownRenderer({
   onOpenArtifact?: (title: string, lang: string, code: string) => void;
 }) {
   const normalizedContent = normalizeMathDelimiters(content);
+  let checkboxIdx = 0;
+  const contentHash = content.slice(0, 64).replace(/\s+/g, "_");
   return (
     <div className="markdown-body w-full max-w-full overflow-hidden break-words">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
         components={{
+          input({ type, checked, ...props }) {
+            if (type === "checkbox") {
+              const key = `pikachu_chk_${contentHash}_${checkboxIdx++}`;
+              return (
+                <ChecklistCheckbox
+                  storageKey={key}
+                  defaultChecked={Boolean(checked)}
+                />
+              );
+            }
+            return <input type={type} checked={checked} {...props} />;
+          },
+          li({ className, children, ...props }) {
+            const isTask = typeof className === "string" && className.includes("task-list-item");
+            return (
+              <li
+                className={isTask ? "task-list-item list-none relative pl-6" : className}
+                {...props}
+              >
+                {children}
+              </li>
+            );
+          },
           img({ src, alt }) {
             if (!src) return null;
             return (
