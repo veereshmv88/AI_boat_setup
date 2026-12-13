@@ -357,7 +357,6 @@ class ProviderSettingsUpdateRequest(BaseModel):
     nvidia_base_url: Optional[str] = None
     nvidia_api_key: Optional[str] = None
     nvidia_model: Optional[str] = None
-    gemini_api_key: Optional[str] = None
     ollama_base_url: Optional[str] = None
     ollama_model: Optional[str] = None
     ollama_enabled: Optional[bool] = None

@@ -92,7 +92,6 @@ class Settings(BaseSettings):
     nvidia_model: str = Field(default="nvidia/nemotron-3.5-super-vl-120b-a12b")
     nvidia_timeout_seconds: int = Field(default=90)
     nvidia_max_retries: int = Field(default=3)
-    gemini_api_key: str = Field(default="")
 
     ollama_base_url: str = Field(default="http://localhost:11434/v1")
     ollama_model: str = Field(default="llama3.2")

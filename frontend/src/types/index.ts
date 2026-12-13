@@ -199,8 +199,6 @@ export interface SettingsData {
   has_nvidia_api_key: boolean;
   nvidia_api_key_masked: string;
   nvidia_model: string;
-  has_gemini_api_key?: boolean;
-  gemini_api_key_masked?: string;
   ollama_base_url: string;
   ollama_model: string;
   ollama_enabled: boolean;

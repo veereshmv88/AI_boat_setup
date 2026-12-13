@@ -41,8 +41,6 @@ async def get_app_settings(
         "has_nvidia_api_key": bool(settings.nvidia_api_key),
         "nvidia_api_key_masked": mask_secret(settings.nvidia_api_key),
         "nvidia_model": settings.nvidia_model,
-        "has_gemini_api_key": bool(settings.gemini_api_key),
-        "gemini_api_key_masked": mask_secret(settings.gemini_api_key),
         "ollama_base_url": settings.ollama_base_url,
         "ollama_model": settings.ollama_model,
         "ollama_enabled": settings.ollama_enabled,
@@ -76,8 +74,6 @@ def update_provider_settings(
         env_updates["NVIDIA_API_KEY"] = payload.nvidia_api_key.strip()
     if payload.nvidia_model is not None:
         env_updates["NVIDIA_MODEL"] = payload.nvidia_model.strip()
-    if payload.gemini_api_key is not None and payload.gemini_api_key.strip():
-        env_updates["GEMINI_API_KEY"] = payload.gemini_api_key.strip()
     if payload.ollama_base_url is not None:
         env_updates["OLLAMA_BASE_URL"] = payload.ollama_base_url.strip()
     if payload.ollama_model is not None:
@@ -115,8 +111,6 @@ def update_provider_settings(
         "has_nvidia_api_key": bool(settings.nvidia_api_key),
         "nvidia_api_key_masked": mask_secret(settings.nvidia_api_key),
         "nvidia_model": settings.nvidia_model,
-        "has_gemini_api_key": bool(settings.gemini_api_key),
-        "gemini_api_key_masked": mask_secret(settings.gemini_api_key),
         "ollama_base_url": settings.ollama_base_url,
         "ollama_model": settings.ollama_model,
         "ollama_enabled": settings.ollama_enabled,
@@ -128,28 +122,4 @@ async def test_provider(
     payload: ProviderTestRequest,
     _current_user: User = Depends(get_current_user),
 ):
-    if payload.provider == "gemini":
-        import httpx
-
-        s = get_settings()
-        if not s.gemini_api_key:
-            return {"ok": False, "message": "Please enter and save your Gemini API key first."}
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.get(
-                "https://generativelanguage.googleapis.com/v1beta/models",
-                headers={"x-goog-api-key": s.gemini_api_key},
-            )
-        if resp.status_code in (400, 401, 403):
-            return {"ok": False, "message": f"Gemini authentication failed ({resp.status_code}). Please verify your Gemini API key."}
-        if resp.status_code == 429:
-            return {"ok": False, "message": "Gemini API key is valid, but quota/rate limit (429) was exceeded."}
-        if resp.status_code >= 400:
-            return {"ok": False, "message": f"Gemini returned HTTP {resp.status_code}: {resp.text[:160]}"}
-        data = resp.json()
-        models = data.get("models") or []
-        return {
-            "ok": True,
-            "message": f"Gemini API key connected! ({len(models)} models available)",
-        }
-
     return await ai_gateway.test_connection(provider=payload.provider, model=payload.model)

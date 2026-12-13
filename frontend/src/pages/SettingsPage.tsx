@@ -32,7 +32,6 @@ export function SettingsPage() {
 
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
-  const [geminiKeyInput, setGeminiKeyInput] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
   const [ollamaEnabled, setOllamaEnabled] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState("");
@@ -80,7 +79,6 @@ export function SettingsPage() {
         body: JSON.stringify({
           nvidia_base_url: baseUrl,
           nvidia_api_key: apiKeyInput.trim() || undefined,
-          gemini_api_key: geminiKeyInput.trim() || undefined,
           nvidia_model: selectedModel,
           ollama_enabled: ollamaEnabled,
           ollama_base_url: ollamaUrl,
@@ -88,7 +86,6 @@ export function SettingsPage() {
         }),
       });
       setApiKeyInput("");
-      setGeminiKeyInput("");
       setSaveMsg("API configuration saved securely.");
       queryClient.invalidateQueries({ queryKey: ["settings"] });
     } catch (err) {
@@ -99,7 +96,7 @@ export function SettingsPage() {
     }
   };
 
-  const handleTest = async (provider: "nvidia" | "ollama" | "gemini") => {
+  const handleTest = async (provider: "nvidia" | "ollama") => {
     setTesting(true);
     setTestResult(null);
     try {
@@ -222,30 +219,6 @@ export function SettingsPage() {
               </Select>
             </div>
 
-            <div className="pt-3 border-t border-border">
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-ink/80">
-                  Gemini API Key (Image Generation)
-                </label>
-                <Badge tone={settings?.has_gemini_api_key ? "green" : "amber"}>
-                  {settings?.has_gemini_api_key
-                    ? `Configured (${settings.gemini_api_key_masked})`
-                    : "Optional"}
-                </Badge>
-              </div>
-              <Input
-                type="password"
-                name="gemini_api_key_field"
-                autoComplete="new-password"
-                value={geminiKeyInput}
-                onChange={(e) => setGeminiKeyInput(e.target.value)}
-                placeholder="AIza..."
-              />
-              <p className="text-[11px] text-muted mt-1">
-                Used automatically when you ask Pikachu to create or draw an image.
-              </p>
-            </div>
-
             <div className="pt-3 border-t border-border space-y-2.5">
               <label className="inline-flex items-center gap-2 text-xs font-medium text-ink">
                 <input
@@ -294,7 +267,7 @@ export function SettingsPage() {
 
             <div className="flex flex-wrap gap-2 pt-1">
               <Button type="submit" size="sm">
-                <Save className="w-3.5 h-3.5" /> Save API Keys
+                <Save className="w-3.5 h-3.5" /> Save API Key
               </Button>
               <Button
                 type="button"
@@ -304,17 +277,7 @@ export function SettingsPage() {
                 onClick={() => handleTest("nvidia")}
               >
                 <PlugZap className="w-3.5 h-3.5" />
-                {testing ? "Testing..." : "Test NVIDIA"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={testing}
-                onClick={() => handleTest("gemini")}
-              >
-                <PlugZap className="w-3.5 h-3.5" />
-                {testing ? "Testing..." : "Test Gemini"}
+                {testing ? "Testing..." : "Test Connection"}
               </Button>
             </div>
           </form>

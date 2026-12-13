@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -102,7 +105,72 @@ def _is_image_generation_intent(prompt: str) -> bool:
     return bool(_IMAGE_GEN_RE.search(p) or re.match(r"^(?:draw|imagine|paint)\s+", p, re.IGNORECASE))
 
 
-def _build_gemini_image_prompt(messages: List[Dict[str, Any]], user_prompt: str) -> str:
+_LIVE_WEB_RE = re.compile(
+    r"\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|price|weather|score|stock|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|winner|rate|exchange)\b",
+    re.IGNORECASE,
+)
+
+
+def _build_live_clock_context() -> str:
+    now = datetime.now().astimezone()
+    yesterday = now - timedelta(days=1)
+    tomorrow = now + timedelta(days=1)
+    tz_label = now.tzname() or "Local"
+    return (
+        "Live System Clock (use these exact dates/times whenever the user asks about today, tomorrow, yesterday, or current time):\n"
+        f"- Today: {now.strftime('%A, %B %d, %Y')} ({now.strftime('%Y-%m-%d')})\n"
+        f"- Current Local Time: {now.strftime('%I:%M %p')} {tz_label}\n"
+        f"- Yesterday: {yesterday.strftime('%A, %B %d, %Y')} ({yesterday.strftime('%Y-%m-%d')})\n"
+        f"- Tomorrow: {tomorrow.strftime('%A, %B %d, %Y')} ({tomorrow.strftime('%Y-%m-%d')})"
+    )
+
+
+async def _fetch_live_web_context(query: str) -> str:
+    """Fetch lightweight live web snippets (DuckDuckGo Instant Answer + Wikipedia) when current data is needed."""
+    q = (query or "").strip()
+    if not q or not _LIVE_WEB_RE.search(q):
+        return ""
+    snippets: List[str] = []
+    encoded = quote(q[:240])
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            try:
+                ddg = await client.get(
+                    f"https://api.duckduckgo.com/?q={encoded}&format=json&no_html=1&skip_disambig=1"
+                )
+                if ddg.status_code == 200:
+                    d = ddg.json()
+                    if d.get("AbstractText"):
+                        src = d.get("AbstractURL") or d.get("AbstractSource") or "DuckDuckGo"
+                        snippets.append(f"- {d['AbstractText']} (Source: {src})")
+                    for rel in (d.get("RelatedTopics") or [])[:3]:
+                        if isinstance(rel, dict) and rel.get("Text"):
+                            snippets.append(f"- {rel['Text']}")
+            except Exception:
+                pass
+
+            try:
+                wiki = await client.get(
+                    f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded}&utf8=&format=json&srlimit=3"
+                )
+                if wiki.status_code == 200:
+                    hits = (wiki.json().get("query") or {}).get("search") or []
+                    for h in hits[:3]:
+                        title = h.get("title", "")
+                        raw_snip = re.sub(r"<[^>]+>", "", str(h.get("snippet") or "")).strip()
+                        if title and raw_snip:
+                            snippets.append(f"- Wikipedia [{title}]: {raw_snip}")
+            except Exception:
+                pass
+    except Exception:
+        return ""
+
+    if not snippets:
+        return ""
+    return "Live Web Search Results:\n" + "\n".join(snippets[:6])
+
+
+def _build_image_prompt(messages: List[Dict[str, Any]], user_prompt: str) -> str:
     """Include recent assistant/user context if the prompt refers to earlier content (e.g. 'this letter')."""
     if len(messages) >= 3 and re.search(r"\b(?:this|that|above|previous|letter|content|text)\b", user_prompt, re.IGNORECASE):
         prev_txt = str(messages[-2].get("content") or "").strip()
@@ -181,16 +249,24 @@ async def _generate_image_with_nvidia(api_key: str, base_url: str, prompt: str) 
     raise RuntimeError(last_err or "NVIDIA image generation did not return an image.")
 
 
-async def _generate_image_with_fallback(settings: Any, prompt: str) -> tuple[str, str, str]:
-    """Try Gemini image generation first; fall back to NVIDIA NIM if Gemini is unset, 404, or 429."""
-    gemini_err: Optional[str] = None
-    if settings.gemini_api_key:
-        try:
-            content = await _generate_image_with_gemini(settings.gemini_api_key, prompt)
-            return content, "gemini", "gemini-3.1-flash-image-preview"
-        except Exception as exc:
-            gemini_err = str(exc)
+async def _generate_image_with_pollinations(prompt: str) -> str:
+    """Generate an image via Pollinations.ai (no extra API key required) and embed as base64."""
+    encoded = quote(prompt.strip()[:900])
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width=1024&height=1024&nologo=true&model=flux"
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        resp = await client.get(url)
+    if resp.status_code >= 400 or not resp.content:
+        raise RuntimeError(f"Pollinations image service returned HTTP {resp.status_code}")
+    ctype = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
+    if not ctype.startswith("image/"):
+        raise RuntimeError("Pollinations did not return an image payload.")
+    b64 = base64.b64encode(resp.content).decode("ascii")
+    return f"![Generated image](data:{ctype};base64,{b64})"
 
+
+async def _generate_image_with_fallback(settings: Any, prompt: str) -> tuple[str, str, str]:
+    """Generate image via NVIDIA NIM first, then fall back to Pollinations.ai."""
+    nv_err: Optional[str] = None
     if settings.nvidia_api_key:
         try:
             content = await _generate_image_with_nvidia(
@@ -199,68 +275,19 @@ async def _generate_image_with_fallback(settings: Any, prompt: str) -> tuple[str
                 prompt,
             )
             return content, "nvidia", "black-forest-labs/flux.1-schnell"
-        except Exception as nv_exc:
-            if gemini_err:
-                raise RuntimeError(f"{gemini_err}\n\nNVIDIA fallback also failed: {nv_exc}") from nv_exc
-            raise RuntimeError(str(nv_exc)) from nv_exc
+        except Exception as exc:
+            nv_err = str(exc)
 
-    if gemini_err:
-        raise RuntimeError(gemini_err)
-    raise RuntimeError(
-        "To generate images, please add your **NVIDIA API Key** or **Gemini API Key** in **Settings → API Keys**."
-    )
-
-
-async def _generate_image_with_gemini(api_key: str, prompt: str) -> str:
-    candidate_models = [
-        "gemini-3.1-flash-image-preview",
-        "gemini-3-pro-image-preview",
-        "gemini-2.5-flash-image",
-    ]
-    last_error = ""
-    data: Dict[str, Any] = {}
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        for model_name in candidate_models:
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": api_key,
-                },
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
-                },
-            )
-            if resp.status_code == 404:
-                last_error = resp.text[:220]
-                continue
-            if resp.status_code == 429:
-                raise RuntimeError(
-                    "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
-                )
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:220]}")
-            data = resp.json()
-            break
-        else:
-            raise RuntimeError(f"No supported Gemini image model was available (404): {last_error}")
-    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
-    blocks: List[str] = []
-    for part in parts:
-        if isinstance(part, dict):
-            if part.get("text"):
-                blocks.append(str(part["text"]).strip())
-            inline = part.get("inlineData")
-            if isinstance(inline, dict) and inline.get("data"):
-                mime = inline.get("mimeType") or "image/png"
-                blocks.append(f"![Generated image](data:{mime};base64,{inline['data']})")
-    if not blocks:
-        raise RuntimeError("Gemini did not return an image. Try describing the image more clearly.")
-    return "\n\n".join(blocks)
+    try:
+        content = await _generate_image_with_pollinations(prompt)
+        return content, "pollinations", "flux"
+    except Exception as pol_exc:
+        if nv_err:
+            raise RuntimeError(f"Image generation failed.\n- NVIDIA: {nv_err}\n- Pollinations: {pol_exc}") from pol_exc
+        raise RuntimeError(f"Image generation failed: {pol_exc}") from pol_exc
 
 
-def _prepare_chat_turn(
+async def _prepare_chat_turn(
     db: Session,
     user: User,
     payload: ChatRequest,
@@ -357,7 +384,13 @@ def _prepare_chat_turn(
         query=payload.message,
         document_ids=payload.document_ids or None,
     )
-    system_prompt = f"{agent.system_prompt}\n\n{project_ctx}"
+    live_clock = _build_live_clock_context()
+    live_web = await _fetch_live_web_context(payload.message)
+    system_prompt = f"{agent.system_prompt}\n\n{live_clock}"
+    if live_web:
+        system_prompt += f"\n\n{live_web}"
+    if project_ctx:
+        system_prompt += f"\n\n{project_ctx}"
 
     # Combine text attachments and optional multimodal images (never send images to a text-only model)
     vision_ids = {m["id"] for m in VERIFIED_NVIDIA_MODELS if m.get("supports_vision")}
@@ -420,14 +453,13 @@ async def chat_completion(
     db: Session = Depends(get_db),
 ):
     ai_gateway.check_budget_guard(db, current_user.id)
-    conv, project, messages, provider, model = _prepare_chat_turn(db, current_user, payload)
+    conv, project, messages, provider, model = await _prepare_chat_turn(db, current_user, payload)
 
     if _is_image_generation_intent(payload.message) and isinstance(messages[-1].get("content"), str):
         settings = get_settings()
         t0 = time.perf_counter()
-        img_model = "gemini-3.1-flash-image-preview"
         try:
-            img_prompt = _build_gemini_image_prompt(messages, payload.message)
+            img_prompt = _build_image_prompt(messages, payload.message)
             img_content, _img_provider, img_model = await _generate_image_with_fallback(settings, img_prompt)
         except Exception as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -540,15 +572,15 @@ async def chat_stream(
     db: Session = Depends(get_db),
 ):
     ai_gateway.check_budget_guard(db, current_user.id)
-    conv, project, messages, provider, model = _prepare_chat_turn(db, current_user, payload)
+    conv, project, messages, provider, model = await _prepare_chat_turn(db, current_user, payload)
 
     if _is_image_generation_intent(payload.message) and isinstance(messages[-1].get("content"), str):
         settings = get_settings()
 
-        async def gemini_event_generator():
+        async def image_event_generator():
             t0 = time.perf_counter()
             try:
-                img_prompt = _build_gemini_image_prompt(messages, payload.message)
+                img_prompt = _build_image_prompt(messages, payload.message)
                 img_content, img_provider, img_model = await _generate_image_with_fallback(settings, img_prompt)
             except Exception as exc:
                 yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
@@ -573,7 +605,7 @@ async def chat_stream(
             yield f"data: {json.dumps({'type': 'done', 'message_id': assistant_msg.id, 'prompt_tokens': 0, 'completion_tokens': 0, 'latency_ms': latency_ms, 'approvals_created': []})}\n\n"
 
         return StreamingResponse(
-            gemini_event_generator(),
+            image_event_generator(),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

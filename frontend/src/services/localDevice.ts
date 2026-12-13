@@ -76,7 +76,6 @@ interface LocalConversation {
 interface LocalSettings {
   nvidia_base_url: string;
   nvidia_api_key: string;
-  gemini_api_key?: string;
   nvidia_model: string;
   ollama_base_url: string;
   ollama_model: string;
@@ -172,7 +171,6 @@ function getSettingsState(): LocalSettings {
   return readJson<LocalSettings>(LOCAL_SETTINGS_KEY, {
     nvidia_base_url: "https://integrate.api.nvidia.com/v1",
     nvidia_api_key: "",
-    gemini_api_key: "",
     nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     ollama_base_url: "http://localhost:11434/v1",
     ollama_model: "llama3.2",
@@ -260,8 +258,6 @@ export async function handleLocalApiRequest<T>(
       has_nvidia_api_key: Boolean(s.nvidia_api_key),
       nvidia_api_key_masked: maskKey(s.nvidia_api_key),
       nvidia_model: s.nvidia_model,
-      has_gemini_api_key: Boolean(s.gemini_api_key),
-      gemini_api_key_masked: maskKey(s.gemini_api_key || ""),
       ollama_base_url: s.ollama_base_url,
       ollama_model: s.ollama_model,
       ollama_enabled: s.ollama_enabled,
@@ -280,10 +276,6 @@ export async function handleLocalApiRequest<T>(
         typeof bodyObj.nvidia_api_key === "string" && bodyObj.nvidia_api_key.trim()
           ? bodyObj.nvidia_api_key.trim()
           : s.nvidia_api_key,
-      gemini_api_key:
-        typeof bodyObj.gemini_api_key === "string" && bodyObj.gemini_api_key.trim()
-          ? bodyObj.gemini_api_key.trim()
-          : s.gemini_api_key || "",
       nvidia_model: String(bodyObj.nvidia_model || s.nvidia_model).trim(),
       ollama_base_url: String(bodyObj.ollama_base_url || s.ollama_base_url).trim(),
       ollama_model: String(bodyObj.ollama_model || s.ollama_model).trim(),
@@ -298,48 +290,6 @@ export async function handleLocalApiRequest<T>(
 
   if (pathname === "/api/settings/test-provider" && method === "POST") {
     const s = getSettingsState();
-    if (String(bodyObj.provider || "") === "gemini") {
-      if (!s.gemini_api_key) {
-        return { ok: false, message: "Please enter and save your Gemini API key first." } as T;
-      }
-      try {
-        const resp = await fetch(
-          "https://generativelanguage.googleapis.com/v1beta/models",
-          {
-            method: "GET",
-            headers: {
-              "x-goog-api-key": s.gemini_api_key,
-            },
-          }
-        );
-        if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
-          return {
-            ok: false,
-            message: `Gemini authentication failed (${resp.status}). Please verify your Gemini API key.`,
-          } as T;
-        }
-        if (resp.status === 429) {
-          return {
-            ok: false,
-            message: "Gemini API key is valid, but quota/rate limit (429) was exceeded.",
-          } as T;
-        }
-        if (!resp.ok) {
-          return { ok: false, message: `Gemini returned HTTP ${resp.status}` } as T;
-        }
-        const data = await resp.json();
-        const models = Array.isArray(data?.models) ? data.models : [];
-        return {
-          ok: true,
-          message: `Gemini API key connected! (${models.length} models available)`,
-        } as T;
-      } catch (err) {
-        return {
-          ok: false,
-          message: err instanceof Error ? err.message : "Network error reaching Gemini API.",
-        } as T;
-      }
-    }
     if (!s.nvidia_api_key) {
       return { ok: false, message: "Please enter and save your NVIDIA API key first." } as T;
     }
@@ -610,67 +560,107 @@ async function generateImageWithNvidia(
   throw new Error(lastErr || "NVIDIA image generation did not return an image.");
 }
 
-async function generateImageWithGemini(apiKey: string, prompt: string): Promise<string> {
-  const candidateModels = [
-    "gemini-3.1-flash-image-preview",
-    "gemini-3-pro-image-preview",
-    "gemini-2.5-flash-image",
-  ];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let data: any = null;
-  let lastError = "";
-  for (const modelName of candidateModels) {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseModalities: ["TEXT", "IMAGE"],
-          },
-        }),
-      }
+async function generateImageWithPollinations(prompt: string): Promise<string> {
+  const encoded = encodeURIComponent(prompt.trim().slice(0, 900));
+  const url = `https://image.pollinations.ai/prompt/${encoded}?width=1024&height=1024&nologo=true&model=flux`;
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    throw new Error(`Pollinations image service returned HTTP ${resp.status}`);
+  }
+  const blob = await resp.blob();
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () =>
+      typeof reader.result === "string"
+        ? resolve(reader.result)
+        : reject(new Error("Failed to read generated image."));
+    reader.onerror = () => reject(new Error("Failed to read generated image."));
+    reader.readAsDataURL(blob);
+  });
+  return `![Generated image](${dataUrl})`;
+}
+
+function buildLiveClockContext(): string {
+  const now = new Date();
+  const yesterday = new Date(now.getTime() - 86400000);
+  const tomorrow = new Date(now.getTime() + 86400000);
+  const fmtDate = (d: Date) =>
+    d.toLocaleDateString("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+  const isoDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const timeStr = now.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  return (
+    "Live System Clock (use these exact dates/times whenever asked about today, tomorrow, yesterday, or current time):\n" +
+    `- Today: ${fmtDate(now)} (${isoDate(now)})\n` +
+    `- Current Local Time: ${timeStr}\n` +
+    `- Yesterday: ${fmtDate(yesterday)} (${isoDate(yesterday)})\n` +
+    `- Tomorrow: ${fmtDate(tomorrow)} (${isoDate(tomorrow)})`
+  );
+}
+
+async function fetchLiveWebContext(query: string): Promise<string> {
+  const q = query.trim();
+  if (
+    !q ||
+    !/\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|price|weather|score|stock|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|winner|rate|exchange)\b/i.test(
+      q
+    )
+  ) {
+    return "";
+  }
+  const snippets: string[] = [];
+  const encoded = encodeURIComponent(q.slice(0, 240));
+  const withTimeout = (url: string) =>
+    Promise.race([
+      fetch(url),
+      new Promise<Response>((_, reject) => setTimeout(() => reject(new Error("timeout")), 5000)),
+    ]);
+
+  try {
+    const ddgResp = await withTimeout(
+      `https://api.duckduckgo.com/?q=${encoded}&format=json&no_html=1&skip_disambig=1`
     );
-    if (resp.status === 404) {
-      lastError = await resp.text().catch(() => "");
-      continue;
+    if (ddgResp.ok) {
+      const d = await ddgResp.json();
+      if (d?.AbstractText) {
+        const src = d.AbstractURL || d.AbstractSource || "DuckDuckGo";
+        snippets.push(`- ${String(d.AbstractText)} (Source: ${String(src)})`);
+      }
+      if (Array.isArray(d?.RelatedTopics)) {
+        for (const rel of d.RelatedTopics.slice(0, 3)) {
+          if (rel?.Text) snippets.push(`- ${String(rel.Text)}`);
+        }
+      }
     }
-    if (resp.status === 429) {
-      throw new Error(
-        "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
-      );
+  } catch {
+    // ignore web lookup errors
+  }
+
+  try {
+    const wikiResp = await withTimeout(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&utf8=&format=json&srlimit=3&origin=*`
+    );
+    if (wikiResp.ok) {
+      const w = await wikiResp.json();
+      const hits = w?.query?.search || [];
+      for (const h of hits.slice(0, 3)) {
+        const title = String(h?.title || "");
+        const snip = String(h?.snippet || "").replace(/<[^>]+>/g, "").trim();
+        if (title && snip) {
+          snippets.push(`- Wikipedia [${title}]: ${snip}`);
+        }
+      }
     }
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => "");
-      throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 200)}`);
-    }
-    data = await resp.json();
-    break;
+  } catch {
+    // ignore web lookup errors
   }
-  if (!data) {
-    throw new Error(`No supported Gemini image model was available (404): ${lastError.slice(0, 200)}`);
-  }
-  const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
-    text?: string;
-    inlineData?: { mimeType?: string; data?: string };
-  }>;
-  const blocks: string[] = [];
-  for (const part of parts) {
-    if (part.text) blocks.push(part.text.trim());
-    if (part.inlineData?.data) {
-      const mime = part.inlineData.mimeType || "image/png";
-      blocks.push(`![Generated image](data:${mime};base64,${part.inlineData.data})`);
-    }
-  }
-  if (!blocks.length) {
-    throw new Error("Gemini did not return an image. Try describing the image more clearly.");
-  }
-  return blocks.join("\n\n");
+
+  return snippets.length ? `Live Web Search Results:\n${snippets.slice(0, 6).join("\n")}` : "";
 }
 
 export async function handleLocalStreamChat(
@@ -742,43 +732,33 @@ export async function handleLocalStreamChat(
   const imageDocs = attachedDocs.filter((d) => d.data_url);
   const hasImage = imageDocs.length > 0;
 
-  // Automatic image generation (Gemini first, with automatic NVIDIA NIM fallback)
+  // Automatic image generation (NVIDIA NIM first, then free Pollinations.ai fallback)
   if (!hasImage && isImageGenerationIntent(userText)) {
     const startedAtImg = Date.now();
     let imgReply = "";
-    let imgModel = "gemini-3.1-flash-image-preview";
-    let geminiErr = "";
+    let imgModel = "black-forest-labs/flux.1-schnell";
+    let nvErr = "";
 
-    if (s.gemini_api_key) {
-      try {
-        imgReply = await generateImageWithGemini(s.gemini_api_key, userText);
-      } catch (err) {
-        geminiErr = err instanceof Error ? err.message : "Gemini image generation failed.";
-      }
-    }
-
-    if (!imgReply && s.nvidia_api_key) {
+    if (s.nvidia_api_key) {
       try {
         imgReply = await generateImageWithNvidia(s.nvidia_api_key, s.nvidia_base_url, userText);
-        imgModel = "black-forest-labs/flux.1-schnell";
-      } catch (nvErr) {
-        const nvMsg = nvErr instanceof Error ? nvErr.message : "NVIDIA image generation failed.";
-        onEvent({
-          type: "error",
-          message: geminiErr ? `${geminiErr}\n\nNVIDIA fallback also failed: ${nvMsg}` : nvMsg,
-        });
-        return;
+      } catch (nvError) {
+        nvErr = nvError instanceof Error ? nvError.message : "NVIDIA image generation failed.";
       }
     }
 
     if (!imgReply) {
-      onEvent({
-        type: "error",
-        message:
-          geminiErr ||
-          "To generate images, please add your NVIDIA API Key or Gemini API Key in Settings → API Keys.",
-      });
-      return;
+      try {
+        imgReply = await generateImageWithPollinations(userText);
+        imgModel = "pollinations/flux";
+      } catch (polError) {
+        const polMsg = polError instanceof Error ? polError.message : "Image generation failed.";
+        onEvent({
+          type: "error",
+          message: nvErr ? `Image generation failed.\n- NVIDIA: ${nvErr}\n- Pollinations: ${polMsg}` : polMsg,
+        });
+        return;
+      }
     }
 
     onEvent({ type: "delta", text: imgReply });
@@ -816,14 +796,20 @@ export async function handleLocalStreamChat(
     content: m.content,
   }));
 
+  const liveClock = buildLiveClockContext();
+  const liveWeb = await fetchLiveWebContext(userText);
+
   const apiMessages: Array<Record<string, unknown>> = [
     {
       role: "system",
       content:
-        "Your name is Pikachu, a deeply knowledgeable, thoughtful, and thorough AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
+        "Your name is Pikachu, an advanced, deeply knowledgeable, and thorough AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
+        "You CAN generate images directly in chat when asked to create, draw, or generate an image — never say you cannot generate images. " +
         "Always read the ENTIRE conversation history carefully and maintain full continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or references earlier messages or quoted text, build directly on everything discussed so far. " +
         "Provide comprehensive, advanced, well-structured, and deeply detailed explanations with clear examples, edge cases, and practical depth rather than shallow summaries. " +
-        "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts." +
+        "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts.\n\n" +
+        liveClock +
+        (liveWeb ? `\n\n${liveWeb}` : "") +
         (docTextContext ? `\n\nAttached document content:\n${docTextContext}` : ""),
     },
     ...priorMessages,
