@@ -1,9 +1,25 @@
 import { AlertCircle, Check, Copy, Download, Eye, Maximize2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import mermaid from "mermaid";
+import "katex/dist/katex.min.css";
 import { useAppStore } from "@/stores/authStore";
+
+function normalizeMathDelimiters(markdown: string): string {
+  // Split by fenced code blocks so code/SVG/Mermaid snippets are never touched
+  const parts = markdown.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      return part
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner: string) => `\n$$\n${inner.trim()}\n$$\n`)
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) => `$${inner.trim()}$`);
+    })
+    .join("");
+}
 
 function cleanupMermaidTempNodes(renderId: string) {
   if (typeof document === "undefined") return;
@@ -302,10 +318,12 @@ export function MarkdownRenderer({
   content: string;
   onOpenArtifact?: (title: string, lang: string, code: string) => void;
 }) {
+  const normalizedContent = normalizeMathDelimiters(content);
   return (
     <div className="markdown-body w-full max-w-full overflow-hidden break-words">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
         components={{
           img({ src, alt }) {
             if (!src) return null;
@@ -387,7 +405,7 @@ export function MarkdownRenderer({
           },
         }}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     </div>
   );
