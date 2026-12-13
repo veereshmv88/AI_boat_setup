@@ -3,6 +3,8 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   LogOut,
   Menu,
@@ -134,19 +136,31 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           isCompact ? "w-[60px]" : "w-[260px]"
         )}
       >
-        {/* Brand Header + Collapse Toggle */}
-        <div className="px-3.5 py-3.5 flex items-center justify-between">
+        {/* Brand Header + Back/Forward + Collapse Toggle (Claude Desktop style) */}
+        <div className="px-3 py-3 flex items-center justify-between gap-1">
           {!isCompact && (
-            <button
-              type="button"
-              onClick={() => navigate("/")}
-              className="flex items-center gap-2 text-left group"
-            >
-              <TomMark className="w-6 h-6 shrink-0" />
-              <span className="font-serif text-[19px] font-medium tracking-tight text-ink">
-                Pikachu
-              </span>
-            </button>
+            <div className="flex items-center gap-1">
+              {!isMobile && (
+                <button
+                  type="button"
+                  onClick={() => setCollapsed((v) => !v)}
+                  title="Collapse sidebar"
+                  className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="flex items-center gap-1.5 px-1 text-left"
+              >
+                <TomMark className="w-5 h-5 shrink-0" />
+                <span className="font-serif text-[17px] font-medium tracking-tight text-ink">
+                  Pikachu
+                </span>
+              </button>
+            </div>
           )}
           {isCompact && (
             <button
@@ -160,7 +174,23 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
 
           {!isMobile ? (
-            <div className={cn("flex items-center gap-1", isCompact && "hidden")}>
+            <div className={cn("flex items-center gap-0.5", isCompact && "hidden")}>
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                title="Back"
+                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(1)}
+                title="Forward"
+                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -168,18 +198,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
               >
                 {theme === "dark" ? (
-                  <Sun className="w-4 h-4 text-accent" />
+                  <Sun className="w-3.5 h-3.5 text-accent" />
                 ) : (
-                  <Moon className="w-4 h-4" />
+                  <Moon className="w-3.5 h-3.5" />
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCollapsed((v) => !v)}
-                title={isCompact ? "Expand sidebar" : "Collapse sidebar"}
-                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
-              >
-                <PanelLeftClose className="w-4 h-4" />
               </button>
             </div>
           ) : (
@@ -209,7 +231,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Primary Claude-style Navigation */}
         <nav className="px-2.5 space-y-0.5">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
-            const isNewChat = to === "/chat";
             return (
               <NavLink
                 key={to}
@@ -219,20 +240,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors",
-                    isNewChat && !isCompact
-                      ? "mb-1 bg-surface border border-border/90 text-ink font-medium shadow-card hover:bg-subtle/60"
-                      : isActive
-                        ? "bg-subtle text-ink font-medium"
-                        : "text-ink/75 hover:bg-subtle/70 hover:text-ink"
+                    isActive
+                      ? "bg-subtle text-ink font-medium"
+                      : "text-ink/80 hover:bg-subtle/70 hover:text-ink"
                   )
                 }
               >
-                <Icon
-                  className={cn(
-                    "w-4 h-4 shrink-0",
-                    isNewChat ? "text-accent" : "text-muted"
-                  )}
-                />
+                <Icon className="w-4 h-4 shrink-0 text-muted" />
                 {!isCompact && <span className="truncate">{label}</span>}
               </NavLink>
             );

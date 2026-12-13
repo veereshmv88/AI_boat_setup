@@ -48,11 +48,10 @@ function loadStoredTheme(): ThemeMode {
   try {
     const raw = localStorage.getItem(THEME_KEY);
     if (raw === "dark" || raw === "light") return raw;
-    const isNative = Boolean(
-      typeof window !== "undefined" &&
-        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-    );
-    const resolved: ThemeMode = isNative ? "dark" : "light";
+    const w = typeof window !== "undefined" ? (window as unknown as Record<string, unknown>) : undefined;
+    const cap = w?.Capacitor as { isNativePlatform?: () => boolean } | undefined;
+    const isAppShell = Boolean(cap?.isNativePlatform?.() || (w && "pywebview" in w));
+    const resolved: ThemeMode = isAppShell ? "dark" : "light";
     applyThemeClass(resolved);
     return resolved;
   } catch {

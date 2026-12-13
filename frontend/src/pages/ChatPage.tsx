@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
   ArrowUp,
   BookOpen,
   Check,
@@ -94,6 +95,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const [selectedExcerpt, setSelectedExcerpt] = useState("");
   const [selectionCopied, setSelectionCopied] = useState(false);
   const [quotedContext, setQuotedContext] = useState("");
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -115,6 +117,15 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     queryKey: ["settings"],
     queryFn: () => apiRequest<SettingsData>("/api/settings"),
   });
+
+  const { data: conversations = [] } = useQuery({
+    queryKey: ["conversations"],
+    queryFn: () => apiRequest<Conversation[]>("/api/conversations"),
+  });
+
+  const activeConversationTitle =
+    (conversationId ? conversations.find((c) => c.id === conversationId)?.title : null) ||
+    "Pikachu";
 
   const { data: projectDocs = [] } = useQuery({
     queryKey: ["documents", effectiveProjectId],
@@ -430,7 +441,15 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   };
 
   const composerCard = (
-    <div className="bg-surface border border-border rounded-[26px] px-2.5 py-2 md:rounded-2xl md:p-3.5 shadow-composer transition-shadow focus-within:border-accent/50">
+    <div className="bg-surface border border-border rounded-[26px] px-3 py-2 shadow-composer transition-shadow focus-within:border-accent/50">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.docx,.pptx,.xlsx,.txt,.md,.json,.py,.ts,.tsx,.js,.csv"
+        className="hidden"
+        onChange={handleFileAttach}
+      />
       {selectedExcerpt && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs">
           <span className="truncate text-ink/90 flex-1">
@@ -639,46 +658,37 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         )}
       </div>
 
-      {/* Desktop composer */}
-      <div className="hidden md:block">
-      <textarea
-        ref={desktopInputRef}
-        rows={isEmptyState ? 3 : 2}
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        onPaste={handlePaste}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            if (!isStreaming) sendMessage();
-          }
-        }}
-        placeholder="Write a message... (Enter to send, Shift+Enter for new line)"
-        className="w-full resize-none bg-transparent text-[15px] text-ink placeholder:text-muted/75 focus:outline-none max-h-[220px] overflow-y-auto leading-relaxed"
-      />
+      {/* Desktop Claude-style compact single-row composer (same size as Image 1) */}
+      <div className="hidden md:flex items-end gap-2">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title="Attach PDF, image, or paste screenshot (Ctrl+V)"
+          className="w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-ink hover:bg-subtle transition-colors shrink-0 mb-0.5"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-1 border-t border-border/50">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".pdf,.png,.jpg,.jpeg,.docx,.pptx,.xlsx,.txt,.md,.json,.py,.ts,.tsx,.js,.csv"
-            className="hidden"
-            onChange={handleFileAttach}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Attach PDF, image, or paste screenshot (Ctrl+V)"
-            className="w-8 h-8 rounded-lg border border-border/80 flex items-center justify-center text-muted hover:text-ink hover:bg-subtle transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+        <textarea
+          ref={desktopInputRef}
+          rows={1}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              if (!isStreaming) sendMessage();
+            }
+          }}
+          placeholder="Write a message..."
+          className="flex-1 resize-none bg-transparent text-[15px] text-ink placeholder:text-muted/75 focus:outline-none py-1.5 max-h-[200px] overflow-y-auto leading-snug"
+        />
 
+        <div className="flex items-center gap-1.5 shrink-0 mb-0.5">
           {projectDocs.length > 0 && (
             <Select
-              className="text-xs bg-subtle/60 border-transparent hover:border-border rounded-lg py-1.5 max-w-[160px]"
+              className="text-xs bg-transparent border-transparent hover:bg-subtle rounded-lg py-1 max-w-[125px] text-muted"
               value=""
               onChange={(e) => {
                 const idVal = Number(e.target.value);
@@ -687,7 +697,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                 }
               }}
             >
-              <option value="">+ Attach document</option>
+              <option value="">+ Doc</option>
               {projectDocs.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.original_filename}
@@ -695,11 +705,9 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               ))}
             </Select>
           )}
-        </div>
 
-        <div className="flex items-center gap-2">
           <Select
-            className="text-xs bg-transparent border-transparent hover:bg-subtle rounded-lg py-1.5 max-w-[190px] text-muted"
+            className="text-xs bg-transparent border-transparent hover:bg-subtle rounded-lg py-1 max-w-[165px] text-muted"
             value={provider === "ollama" ? "ollama" : model}
             onChange={(e) => {
               if (e.target.value === "ollama") {
@@ -726,7 +734,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               type="button"
               onClick={handleStop}
               title="Stop generating"
-              className="w-8 h-8 rounded-lg bg-ink text-white flex items-center justify-center hover:bg-ink/85 transition-colors"
+              className="w-8 h-8 rounded-full bg-ink text-canvas flex items-center justify-center hover:opacity-85 transition-opacity"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
             </button>
@@ -736,13 +744,12 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               disabled={!input.trim()}
               onClick={() => sendMessage()}
               title="Send message"
-              className="w-8 h-8 rounded-lg bg-accent text-white flex items-center justify-center hover:bg-accent-hover disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              className="w-8 h-8 rounded-full bg-ink text-canvas flex items-center justify-center disabled:opacity-30 transition-opacity"
             >
               <ArrowUp className="w-4 h-4" />
             </button>
           )}
         </div>
-      </div>
       </div>
     </div>
   );
@@ -778,11 +785,10 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {!isEmptyState && (
-          <div className="hidden lg:flex px-5 py-2.5 border-b border-border/80 items-center justify-between bg-canvas/95 backdrop-blur-sm shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <TomMark className="w-4 h-4 shrink-0" />
-              <span className="text-sm font-medium text-ink truncate">
-                Pikachu
+          <div className="hidden lg:flex px-5 py-2.5 items-center justify-between bg-canvas/95 backdrop-blur-sm shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[13.5px] font-medium text-ink truncate">
+                {activeConversationTitle}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -841,12 +847,20 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           </div>
         ) : (
           <>
-            <div ref={messagesAreaRef} className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 md:px-6 py-4 md:py-6">
-              <div className="w-full max-w-[760px] mx-auto space-y-6">
+            <div
+              ref={messagesAreaRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                setShowScrollDown(distFromBottom > 180);
+              }}
+              className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 md:px-6 py-4 md:py-6 relative select-text"
+            >
+              <div className="w-full max-w-[740px] mx-auto space-y-6 select-text">
                 {messages.map((m, idx) =>
                   m.role === "user" ? (
                     <div key={m.id} className="flex justify-end w-full">
-                      <div className="max-w-[85%] rounded-2xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden">
+                      <div className="max-w-[82%] rounded-xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden select-text">
                         <div className="whitespace-pre-wrap break-words">{m.content}</div>
                         {m.attachments?.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1">
@@ -858,26 +872,13 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                       </div>
                     </div>
                   ) : (
-                    <div key={m.id} className="group flex items-start gap-3.5 w-full min-w-0">
-                      <div className="hidden md:flex w-7 h-7 rounded-full bg-surface border border-border items-center justify-center shrink-0 mt-0.5 p-1">
-                        <TomMark className="w-full h-full" />
-                      </div>
-                      <div className="flex-1 min-w-0 max-w-full space-y-1.5">
-                        <div className="hidden md:flex items-center gap-2 text-xs text-muted">
-                          <span className="font-medium text-ink">Pikachu</span>
-                          {m.latency_ms > 0 && (
-                            <span className="text-[11px]">
-                              · {m.tokens_completion} tok · {m.latency_ms}ms
-                            </span>
-                          )}
-                        </div>
+                    <div key={m.id} className="group w-full min-w-0 max-w-full space-y-1.5 select-text">
+                      <MarkdownRenderer
+                        content={m.content || "(Empty response)"}
+                        onOpenArtifact={openArtifact}
+                      />
 
-                        <MarkdownRenderer
-                          content={m.content || "(Empty response)"}
-                          onOpenArtifact={openArtifact}
-                        />
-
-                        <div className="flex items-center gap-2 pt-1 opacity-75 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-2 pt-1 opacity-75 group-hover:opacity-100 transition-opacity">
                           <button
                             type="button"
                             onClick={() => handleCopyMessage(m)}
@@ -903,30 +904,24 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                             </button>
                           )}
                         </div>
-                      </div>
                     </div>
                   )
                 )}
 
                 {isStreaming && (
-                  <div className="flex items-start gap-3.5">
-                    <div className="w-7 h-7 rounded-full bg-surface border border-border flex items-center justify-center shrink-0 mt-0.5 p-1">
-                      <TomMark className="w-full h-full animate-pulse" />
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-2">
-                      {!streamingContent && (
-                        <div className="inline-flex items-center gap-2 text-xs text-muted">
-                          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-                          <span>Thinking...</span>
-                        </div>
-                      )}
-                      {streamingContent && (
-                        <MarkdownRenderer
-                          content={streamingContent}
-                          onOpenArtifact={openArtifact}
-                        />
-                      )}
-                    </div>
+                  <div className="w-full min-w-0 space-y-2">
+                    {!streamingContent && (
+                      <div className="inline-flex items-center gap-2 text-xs text-muted">
+                        <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+                        <span>Thinking...</span>
+                      </div>
+                    )}
+                    {streamingContent && (
+                      <MarkdownRenderer
+                        content={streamingContent}
+                        onOpenArtifact={openArtifact}
+                      />
+                    )}
                   </div>
                 )}
 
@@ -951,8 +946,18 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               </div>
             </div>
 
-            <div className="px-4 md:px-6 pb-3 pt-2 bg-canvas shrink-0">
-              <div className="max-w-[760px] mx-auto">
+            <div className="px-4 md:px-6 pb-3 pt-2 bg-canvas shrink-0 relative">
+              {showScrollDown && (
+                <button
+                  type="button"
+                  onClick={() => bottomRef.current?.scrollIntoView({ behavior: "smooth" })}
+                  title="Scroll to bottom"
+                  className="absolute -top-11 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full border border-border bg-surface text-ink shadow-md flex items-center justify-center hover:bg-subtle transition-colors"
+                >
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+              )}
+              <div className="max-w-[740px] mx-auto">
                 {composerCard}
               </div>
             </div>
