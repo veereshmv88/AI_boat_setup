@@ -97,13 +97,19 @@ def _generate_clean_title(raw_message: str) -> str:
 
 
 _IMAGE_GEN_RE = re.compile(
-    r"(?:create|generate|make|draw|design|render|paint|produce|sketch)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|logo|poster|banner|diagram|icon|wallpaper|sketch|cartoon|portrait)",
+    r"(?:create|generate|make|draw|design|render|paint|produce|sketch)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|logo|poster|banner|icon|wallpaper|sketch|cartoon|portrait)",
+    re.IGNORECASE,
+)
+_VECTOR_DIAGRAM_RE = re.compile(
+    r"\b(?:dfa|nfa|automata|state\s+diagram|state\s+machine|flowchart|sequence\s+diagram|class\s+diagram|er\s+diagram|entity\s+relationship|tree|graph|circuit|uml|svg|diagram|chart|plot|block\s+diagram|venn)\b",
     re.IGNORECASE,
 )
 
 
 def _is_image_generation_intent(prompt: str) -> bool:
     p = (prompt or "").strip()
+    if _VECTOR_DIAGRAM_RE.search(p):
+        return False
     return bool(_IMAGE_GEN_RE.search(p) or re.match(r"^(?:draw|imagine|paint)\s+", p, re.IGNORECASE))
 
 

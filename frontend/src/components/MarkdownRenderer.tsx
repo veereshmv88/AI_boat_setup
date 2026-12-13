@@ -137,6 +137,98 @@ function MermaidBlock({
   );
 }
 
+function sanitizeSvgMarkup(raw: string): string {
+  return raw
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
+
+function SvgDiagramBlock({
+  code,
+  onOpenArtifact,
+}: {
+  code: string;
+  onOpenArtifact?: (title: string, lang: string, code: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [showCode, setShowCode] = useState(false);
+  const safeSvg = sanitizeSvgMarkup(code.trim());
+  const looksValid = /<svg[\s>]/i.test(safeSvg) && /<\/svg>/i.test(safeSvg);
+
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleDownloadSvg = () => {
+    const blob = new Blob([safeSvg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pikachu-diagram-${Date.now()}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  return (
+    <div className="my-3 rounded-xl border border-border bg-surface overflow-hidden">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-sidebar text-[11px] font-mono text-muted">
+        <span>svg · drawing</span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowCode((v) => !v)}
+            className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+          >
+            <Eye className="w-3 h-3" /> {showCode ? "Diagram" : "Code"}
+          </button>
+          {looksValid && (
+            <button
+              type="button"
+              onClick={handleDownloadSvg}
+              className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+            >
+              <Download className="w-3 h-3" /> Save SVG
+            </button>
+          )}
+          {onOpenArtifact && (
+            <button
+              type="button"
+              onClick={() => onOpenArtifact("SVG Drawing", "svg", code)}
+              className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+            >
+              <Maximize2 className="w-3 h-3" /> Open artifact
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1 text-ink/70 hover:text-ink"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-accent" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      </div>
+      {!looksValid || showCode ? (
+        <pre className="p-3.5 text-[12.5px] font-mono text-ink overflow-x-auto leading-relaxed">
+          <code>{code}</code>
+        </pre>
+      ) : (
+        <div
+          className="p-4 overflow-x-auto flex justify-center [&>svg]:max-w-full [&>svg]:h-auto"
+          dangerouslySetInnerHTML={{ __html: safeSvg }}
+        />
+      )}
+    </div>
+  );
+}
+
 function CodeBlock({
   lang,
   code,
@@ -150,6 +242,9 @@ function CodeBlock({
 
   if (lang === "mermaid") {
     return <MermaidBlock code={code} onOpenArtifact={onOpenArtifact} />;
+  }
+  if (lang === "svg" || (lang === "xml" && /<svg[\s>]/i.test(code))) {
+    return <SvgDiagramBlock code={code} onOpenArtifact={onOpenArtifact} />;
   }
 
   const handleCopy = async () => {

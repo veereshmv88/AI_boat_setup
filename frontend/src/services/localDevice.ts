@@ -505,6 +505,13 @@ export async function handleLocalApiRequest<T>(
 }
 
 function isImageGenerationIntent(prompt: string): boolean {
+  if (
+    /\b(?:dfa|nfa|automata|state\s+diagram|state\s+machine|flowchart|sequence\s+diagram|class\s+diagram|er\s+diagram|entity\s+relationship|tree|graph|circuit|uml|svg|diagram|chart|plot|block\s+diagram|venn)\b/i.test(
+      prompt
+    )
+  ) {
+    return false;
+  }
   return (
     /(?:create|generate|make|draw|design|render|paint|produce|sketch)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|logo|poster|banner|icon|wallpaper|sketch|cartoon|portrait)/i.test(
       prompt
@@ -923,6 +930,7 @@ export async function handleLocalStreamChat(
       content:
         "Your name is Pikachu, an advanced, deeply knowledgeable, and thorough AI assistant. Do NOT repeat 'I'm Pikachu' at the start of every reply. " +
         "You CAN generate images directly in chat when asked to create, draw, or generate an image — never say you cannot generate images. " +
+        "When asked to draw a technical diagram, DFA, NFA, state machine, graph, tree, circuit, or architecture drawing (or when the user says 'draw' for a topic in the conversation), output a clean, self-contained ```svg code block with an explicit viewBox, <defs><marker> arrowheads, crisp shapes, double circles for final states, smooth curved <path> arcs, and readable centered labels so it renders directly inline. " +
         "Always read the ENTIRE conversation history carefully and maintain full continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or references earlier messages or quoted text, build directly on everything discussed so far. " +
         "Provide comprehensive, advanced, well-structured, and deeply detailed explanations with clear examples, edge cases, and practical depth rather than shallow summaries. " +
         "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts.\n\n" +
