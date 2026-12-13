@@ -274,8 +274,11 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     editMessageId?: number;
   }) => {
     if (isStreaming) return;
-    const baseText = (opts?.overridePrompt ?? input).trim();
-    if (!baseText && !opts?.regenerate) return;
+    const rawBase = (opts?.overridePrompt ?? input).trim();
+    const hasPendingAttachments = inlineAttachments.length > 0 || selectedDocIds.length > 0;
+    if (!rawBase && !hasPendingAttachments && !opts?.regenerate) return;
+    const baseText =
+      rawBase || (hasPendingAttachments ? "Please analyze and explain the attached image or document." : "");
     userScrolledUpRef.current = false;
     const text =
       !opts?.regenerate && !opts?.editMessageId && quotedContext
@@ -615,7 +618,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         ) : (
           <button
             type="button"
-            disabled={!input.trim()}
+            disabled={!input.trim() && inlineAttachments.length === 0 && selectedDocIds.length === 0}
             onClick={() => sendMessage()}
             title="Send message"
             className="w-9 h-9 rounded-full bg-ink text-canvas flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0"
@@ -665,7 +668,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           ) : (
             <button
               type="button"
-              disabled={!input.trim()}
+              disabled={!input.trim() && inlineAttachments.length === 0 && selectedDocIds.length === 0}
               onClick={() => sendMessage()}
               title="Send message"
               className="w-8 h-8 rounded-full bg-ink text-canvas flex items-center justify-center disabled:opacity-30 transition-opacity"
