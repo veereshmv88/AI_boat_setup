@@ -101,6 +101,12 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     x: number;
     y: number;
   } | null>(null);
+  const [inputMenu, setInputMenu] = useState<{
+    x: number;
+    y: number;
+    target: HTMLTextAreaElement;
+    selectedText: string;
+  } | null>(null);
   const [quotedContext, setQuotedContext] = useState("");
   const [showScrollDown, setShowScrollDown] = useState(false);
 
@@ -184,10 +190,16 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   }, [input, messages.length]);
 
   useEffect(() => {
-    if (!selectionMenu) return;
-    const closeMenu = () => setSelectionMenu(null);
+    if (!selectionMenu && !inputMenu) return;
+    const closeMenu = () => {
+      setSelectionMenu(null);
+      setInputMenu(null);
+    };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectionMenu(null);
+      if (e.key === "Escape") {
+        setSelectionMenu(null);
+        setInputMenu(null);
+      }
     };
     window.addEventListener("click", closeMenu);
     window.addEventListener("keydown", handleKey);
@@ -195,7 +207,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("keydown", handleKey);
     };
-  }, [selectionMenu]);
+  }, [selectionMenu, inputMenu]);
 
   const uploadFilesToDocuments = async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
@@ -423,6 +435,22 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const firstName = (user?.full_name || user?.username || "Engineer").split(" ")[0];
   const isEmptyState = messages.length === 0 && !isStreaming;
 
+  const openInputContextMenu = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selectedText = el.value.slice(start, end);
+    setSelectionMenu(null);
+    setInputMenu({
+      x: Math.min(e.clientX, window.innerWidth - 170),
+      y: Math.min(e.clientY, window.innerHeight - 175),
+      target: el,
+      selectedText,
+    });
+  };
+
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData?.items || []);
     const pastedImages: File[] = [];
@@ -597,6 +625,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onPaste={handlePaste}
+          onContextMenu={openInputContextMenu}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
@@ -645,6 +674,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onPaste={handlePaste}
+          onContextMenu={openInputContextMenu}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -1057,6 +1087,108 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span>Ask about this</span>
+          </button>
+        </div>
+      )}
+      {inputMenu && (
+        <div
+          style={{ left: inputMenu.x, top: inputMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-40 rounded-xl border border-border bg-surface shadow-lg py-1 text-xs text-ink"
+        >
+          <button
+            type="button"
+            disabled={!inputMenu.selectedText}
+            onClick={async () => {
+              const el = inputMenu.target;
+              const start = el.selectionStart ?? 0;
+              const end = el.selectionEnd ?? 0;
+              if (inputMenu.selectedText) {
+                await navigator.clipboard.writeText(inputMenu.selectedText);
+                const nextVal = el.value.slice(0, start) + el.value.slice(end);
+                setInput(nextVal);
+              }
+              setInputMenu(null);
+              el.focus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle disabled:opacity-40"
+          >
+            Cut
+          </button>
+          <button
+            type="button"
+            disabled={!inputMenu.selectedText && !input}
+            onClick={async () => {
+              const txtToCopy = inputMenu.selectedText || input;
+              if (txtToCopy) {
+                await navigator.clipboard.writeText(txtToCopy);
+              }
+              setInputMenu(null);
+              inputMenu.target.focus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle disabled:opacity-40"
+          >
+            Copy
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const el = inputMenu.target;
+              const start = el.selectionStart ?? el.value.length;
+              const end = el.selectionEnd ?? el.value.length;
+              setInputMenu(null);
+              try {
+                if (navigator.clipboard.read) {
+                  const items = await navigator.clipboard.read();
+                  const imgFiles: File[] = [];
+                  for (const item of items) {
+                    const imgType = item.types.find((t) => t.startsWith("image/"));
+                    if (imgType) {
+                      const blob = await item.getType(imgType);
+                      const ext = imgType.split("/")[1] || "png";
+                      imgFiles.push(
+                        new File([blob], `pasted-image-${Date.now()}.${ext}`, {
+                          type: imgType,
+                        })
+                      );
+                    }
+                  }
+                  if (imgFiles.length > 0) {
+                    void uploadFilesToDocuments(imgFiles);
+                    el.focus();
+                    return;
+                  }
+                }
+              } catch {
+                // fallback to readText below
+              }
+              try {
+                const clipText = await navigator.clipboard.readText();
+                if (clipText) {
+                  const nextVal = el.value.slice(0, start) + clipText + el.value.slice(end);
+                  setInput(nextVal);
+                }
+              } catch {
+                // ignore clipboard permission errors
+              }
+              el.focus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle font-medium text-accent"
+          >
+            Paste
+          </button>
+          <button
+            type="button"
+            disabled={!input}
+            onClick={() => {
+              const el = inputMenu.target;
+              setInputMenu(null);
+              el.focus();
+              el.select();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle disabled:opacity-40"
+          >
+            Select All
           </button>
         </div>
       )}
