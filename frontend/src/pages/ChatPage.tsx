@@ -8,13 +8,11 @@ import {
   Check,
   Code2,
   Copy,
-  Download,
   Eye,
   FileText,
   MessageSquare,
   PenLine,
   Plus,
-  Printer,
   RefreshCw,
   Square,
   Trash2,
@@ -110,6 +108,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const skipNextFetchRef = useRef(false);
+  const userScrolledUpRef = useRef(false);
   const messagesAreaRef = useRef<HTMLDivElement | null>(null);
   const mobileInputRef = useRef<HTMLTextAreaElement | null>(null);
   const desktopInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -171,8 +170,9 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   }, [conversationId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamingContent]);
+    if (userScrolledUpRef.current) return;
+    bottomRef.current?.scrollIntoView({ behavior: isStreaming ? "auto" : "smooth" });
+  }, [messages, streamingContent, isStreaming]);
 
   useEffect(() => {
     for (const el of [mobileInputRef.current, desktopInputRef.current]) {
@@ -196,15 +196,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       window.removeEventListener("keydown", handleKey);
     };
   }, [selectionMenu]);
-
-  const startNewChat = () => {
-    setConversationId(null);
-    setMessages([]);
-    setPendingApprovals([]);
-    setArtifact(null);
-    setErrorMsg("");
-    setSearchParams({});
-  };
 
   const uploadFilesToDocuments = async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
@@ -277,53 +268,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     queryClient.invalidateQueries({ queryKey: ["documents"] });
   };
 
-  const exportMarkdown = (title: string, mdContent: string) => {
-    const safeName = (title || "pikachu-chat")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "pikachu-chat";
-    const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${safeName}.md`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  };
-
-  const exportPdfPrint = (title: string, bodyText: string) => {
-    const escaped = bodyText
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br/>");
-    const win = window.open("", "_blank");
-    if (!win) {
-      window.print();
-      return;
-    }
-    win.document.write(
-      `<!doctype html><html><head><title>${title.replace(/</g, "&lt;")}</title>` +
-        `<style>@page{size:A4;margin:18mm;}body{font-family:Georgia,serif;line-height:1.6;color:#111;max-width:740px;margin:0 auto;padding:24px;}h1{font-size:18px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-bottom:16px;}div{font-size:14px;white-space:normal;word-wrap:break-word;}</style>` +
-        `</head><body><h1>${title.replace(/</g, "&lt;")}</h1><div>${escaped}</div></body></html>`
-    );
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 250);
-  };
-
-  const formatConversationMarkdown = () => {
-    const header = `# ${activeConversationTitle || "Pikachu Chat"}\n\n`;
-    return (
-      header +
-      messages
-        .map((m) => `### ${m.role === "user" ? "You" : "Pikachu"}\n\n${m.content}`)
-        .join("\n\n---\n\n")
-    );
-  };
-
   const sendMessage = async (opts?: {
     regenerate?: boolean;
     overridePrompt?: string;
@@ -332,6 +276,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     if (isStreaming) return;
     const baseText = (opts?.overridePrompt ?? input).trim();
     if (!baseText && !opts?.regenerate) return;
+    userScrolledUpRef.current = false;
     const text =
       !opts?.regenerate && !opts?.editMessageId && quotedContext
         ? `Regarding:\n> ${quotedContext.replace(/\n/g, "\n> ")}\n\n${baseText}`
@@ -466,12 +411,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     await navigator.clipboard.writeText(msg.content);
     setCopiedId(msg.id);
     setTimeout(() => setCopiedId(null), 1500);
-  };
-
-  const handleDeleteConv = async (id: number) => {
-    await apiRequest(`/api/conversations/${id}`, { method: "DELETE" });
-    startNewChat();
-    queryClient.invalidateQueries({ queryKey: ["conversations"] });
   };
 
   const openArtifact = (title: string, lang: string, code: string) => {
@@ -776,50 +715,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                 {activeConversationTitle}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
-              {messages.length > 0 && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      exportMarkdown(activeConversationTitle, formatConversationMarkdown())
-                    }
-                    title="Export chat as Markdown (.md)"
-                  >
-                    <Download className="w-3.5 h-3.5" /> .md
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      exportPdfPrint(
-                        activeConversationTitle,
-                        messages
-                          .map((m) => `${m.role === "user" ? "You" : "Pikachu"}:\n${m.content}`)
-                          .join("\n\n---\n\n")
-                      )
-                    }
-                    title="Save or print chat as PDF"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> PDF
-                  </Button>
-                </>
-              )}
-              <Button size="sm" variant="ghost" onClick={startNewChat}>
-                <Plus className="w-3.5 h-3.5" /> New chat
-              </Button>
-              {conversationId && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteConv(conversationId)}
-                  title="Delete conversation"
-                  className="p-1.5 rounded-lg text-muted hover:text-red-600 hover:bg-subtle"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
           </div>
         )}
 
@@ -885,6 +780,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               onScroll={(e) => {
                 const el = e.currentTarget;
                 const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                userScrolledUpRef.current = distFromBottom > 60;
                 setShowScrollDown(distFromBottom > 180);
                 if (selectionMenu) setSelectionMenu(null);
               }}
@@ -975,26 +871,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                               </>
                             )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              exportMarkdown(activeConversationTitle || "pikachu-reply", m.content)
-                            }
-                            title="Download reply as Markdown"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
-                          >
-                            <Download className="w-3.5 h-3.5" /> .md
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              exportPdfPrint(activeConversationTitle || "Pikachu Reply", m.content)
-                            }
-                            title="Save or print reply as PDF"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> PDF
-                          </button>
                           {idx === messages.length - 1 && !isStreaming && (
                             <button
                               type="button"
@@ -1051,7 +927,10 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               {showScrollDown && (
                 <button
                   type="button"
-                  onClick={() => bottomRef.current?.scrollIntoView({ behavior: "smooth" })}
+                  onClick={() => {
+                    userScrolledUpRef.current = false;
+                    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                  }}
                   title="Scroll to bottom"
                   className="absolute -top-11 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full border border-border bg-surface text-ink shadow-md flex items-center justify-center hover:bg-subtle transition-colors"
                 >
@@ -1176,6 +1055,38 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
             <MessageSquare className="w-3.5 h-3.5" />
             <span>Ask about this</span>
           </button>
+        </div>
+      )}
+      {errorMsg && !isStreaming && (
+        <div
+          onClick={() => setErrorMsg("")}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-xl space-y-4"
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-ink">Failed to generate response</h3>
+              <p className="text-xs text-red-600 dark:text-red-400 break-words">
+                {errorMsg}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setErrorMsg("")}>
+                Dismiss
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setErrorMsg("");
+                  void sendMessage({ regenerate: true });
+                }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

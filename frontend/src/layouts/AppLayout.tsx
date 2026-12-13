@@ -3,8 +3,6 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   LogOut,
   Menu,
@@ -19,6 +17,7 @@ import {
   Settings,
   SquarePen,
   Sun,
+  Trash2,
   X,
 } from "lucide-react";
 import { apiRequest } from "@/services/api";
@@ -41,6 +40,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [chatMenu, setChatMenu] = useState<{
+    conv: Conversation;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const queryClient = useQueryClient();
   const { user, clearAuth, activeProjectId, theme, toggleTheme } = useAppStore();
@@ -130,6 +135,31 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     queryClient.invalidateQueries({ queryKey: ["conversations"] });
   };
 
+  useEffect(() => {
+    if (!chatMenu) return;
+    const close = () => setChatMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setChatMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [chatMenu]);
+
+  const handleConfirmDeleteChat = async () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id;
+    setDeleteTarget(null);
+    await apiRequest(`/api/conversations/${targetId}`, { method: "DELETE" });
+    queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    if (activeConvId === targetId) {
+      navigate("/chat");
+    }
+  };
+
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
@@ -137,10 +167,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const startLongPress = (conv: Conversation) => {
+  const startLongPress = (conv: Conversation, x = 24, y = 220) => {
     clearLongPress();
     longPressTimerRef.current = window.setTimeout(() => {
-      handleStartRename(conv);
+      setChatMenu({
+        conv,
+        x: Math.min(x, window.innerWidth - 180),
+        y: Math.min(y, window.innerHeight - 150),
+      });
     }, 500);
   };
 
@@ -196,22 +230,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
           {!isMobile ? (
             <div className={cn("flex items-center gap-0.5", isCompact && "hidden")}>
-              <button
-                type="button"
-                onClick={() => navigate(-1)}
-                title="Back"
-                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate(1)}
-                title="Forward"
-                className="p-1.5 rounded-lg text-muted hover:bg-subtle hover:text-ink transition-colors"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -350,12 +368,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       key={c.id}
                       onContextMenu={(e) => {
                         e.preventDefault();
-                        handleStartRename(c);
+                        e.stopPropagation();
+                        setChatMenu({
+                          conv: c,
+                          x: Math.min(e.clientX, window.innerWidth - 180),
+                          y: Math.min(e.clientY, window.innerHeight - 150),
+                        });
                       }}
-                      onTouchStart={() => startLongPress(c)}
+                      onTouchStart={(e) => {
+                        const t = e.touches[0];
+                        startLongPress(c, t?.clientX ?? 24, t?.clientY ?? 220);
+                      }}
                       onTouchEnd={clearLongPress}
                       onTouchMove={clearLongPress}
-                      onMouseDown={() => startLongPress(c)}
+                      onMouseDown={(e) => {
+                        if (e.button === 0) startLongPress(c, e.clientX, e.clientY);
+                      }}
                       onMouseUp={clearLongPress}
                       onMouseLeave={clearLongPress}
                       className={cn(
@@ -381,33 +409,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         />
                         <span className="truncate">{c.title}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleTogglePin(c);
-                        }}
-                        title={c.is_pinned ? "Unpin chat" : "Pin chat"}
-                        className={cn(
-                          "p-0.5 rounded transition-opacity",
-                          c.is_pinned
-                            ? "text-accent opacity-100"
-                            : "opacity-0 group-hover:opacity-100 text-muted hover:text-ink"
-                        )}
-                      >
-                        <Pin className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStartRename(c);
-                        }}
-                        title="Rename chat"
-                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted hover:text-ink transition-opacity"
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
                     </div>
                   )
                 )
@@ -418,26 +419,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
         {isCompact && <div className="flex-1" />}
 
-        {/* Bottom Theme Toggle & User Profile Pill */}
-        <div className="p-2.5 border-t border-border/80 space-y-1.5">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className={cn(
-              "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-muted hover:bg-subtle/70 hover:text-ink transition-colors",
-              isCompact && "justify-center px-0"
-            )}
-          >
-            {theme === "dark" ? (
-              <Sun className="w-4 h-4 text-accent shrink-0" />
-            ) : (
-              <Moon className="w-4 h-4 shrink-0" />
-            )}
-            {!isCompact && (
-              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-            )}
-          </button>
+        {/* Bottom User Profile Pill */}
+        <div className="p-2.5 border-t border-border/80">
 
           <div
             className={cn(
@@ -577,6 +560,86 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {chatMenu && (
+        <div
+          style={{ left: chatMenu.x, top: chatMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-40 rounded-xl border border-border bg-surface shadow-lg py-1 text-xs text-ink"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const conv = chatMenu.conv;
+              setChatMenu(null);
+              void handleTogglePin(conv);
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle flex items-center gap-2"
+          >
+            <Pin className="w-3.5 h-3.5 text-muted" />
+            <span>{chatMenu.conv.is_pinned ? "Unpin" : "Pin"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const conv = chatMenu.conv;
+              setChatMenu(null);
+              handleStartRename(conv);
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle flex items-center gap-2"
+          >
+            <Pencil className="w-3.5 h-3.5 text-muted" />
+            <span>Rename</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const conv = chatMenu.conv;
+              setChatMenu(null);
+              setDeleteTarget(conv);
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-subtle flex items-center gap-2 text-red-500"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete</span>
+          </button>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          onClick={() => setDeleteTarget(null)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-xl space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-ink">Delete chat?</h3>
+              <p className="text-xs text-muted">
+                Are you sure you want to delete &ldquo;{deleteTarget.title}&rdquo;? This cannot be undone.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-3 py-1.5 rounded-lg border border-border text-xs text-ink hover:bg-subtle"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeleteChat()}
+                className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
