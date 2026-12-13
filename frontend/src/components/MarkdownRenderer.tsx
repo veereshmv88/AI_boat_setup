@@ -232,7 +232,7 @@ function SvgDiagramBlock({
         </div>
       </div>
       {!looksValid || showCode ? (
-        <pre className="p-3.5 text-[12.5px] font-mono text-ink overflow-x-auto leading-relaxed">
+        <pre className="p-3.5 text-[13.5px] font-mono text-ink overflow-x-auto leading-relaxed">
           <code>{code}</code>
         </pre>
       ) : (
@@ -304,7 +304,7 @@ function CodeBlock({
           </button>
         </div>
       </div>
-      <pre className="p-3.5 text-[12.5px] font-mono text-ink overflow-x-auto leading-relaxed">
+      <pre className="p-3.5 text-[13.5px] font-mono text-ink overflow-x-auto leading-relaxed">
         <code>{code}</code>
       </pre>
     </div>
@@ -369,7 +369,7 @@ export function MarkdownRenderer({
           table({ children }) {
             return (
               <div className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-surface/40 my-3.5">
-                <table className="w-full text-[13px] border-collapse m-0">
+                <table className="w-full text-[14px] border-collapse m-0">
                   {children}
                 </table>
               </div>
@@ -377,7 +377,7 @@ export function MarkdownRenderer({
           },
           pre({ children }) {
             return (
-              <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-subtle/45 p-3.5 my-3 text-[12.5px] font-mono leading-relaxed">
+              <pre className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-subtle/45 p-3.5 my-3 text-[13.5px] font-mono leading-relaxed">
                 {children}
               </pre>
             );
@@ -396,7 +396,7 @@ export function MarkdownRenderer({
             }
             return (
               <code
-                className="px-1.5 py-0.5 rounded bg-subtle border border-border/80 font-mono text-[12.5px] text-ink break-words"
+                className="px-1.5 py-0.5 rounded bg-subtle border border-border/80 font-mono text-[13.5px] text-ink break-words"
                 {...props}
               >
                 {children}

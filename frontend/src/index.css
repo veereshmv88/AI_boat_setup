@@ -52,12 +52,12 @@ html.dark {
 .markdown-body h3 {
   @apply font-serif font-medium text-ink mt-5 mb-2 tracking-tight leading-snug;
 }
-.markdown-body h1 { @apply text-xl; }
-.markdown-body h2 { @apply text-lg; }
-.markdown-body h3 { @apply text-base; }
-.markdown-body p { @apply text-[15px] leading-[1.65] my-2.5 text-ink/90 break-words; }
-.markdown-body ul { @apply list-disc pl-5 my-2.5 space-y-2 text-[15px] leading-[1.65] text-ink/90; }
-.markdown-body ol { @apply list-decimal pl-5 my-2.5 space-y-2 text-[15px] leading-[1.65] text-ink/90; }
+.markdown-body h1 { @apply text-2xl; }
+.markdown-body h2 { @apply text-xl; }
+.markdown-body h3 { @apply text-lg; }
+.markdown-body p { @apply text-[16.5px] leading-[1.7] my-2.5 text-ink/90 break-words; }
+.markdown-body ul { @apply list-disc pl-5 my-2.5 space-y-2 text-[16.5px] leading-[1.7] text-ink/90; }
+.markdown-body ol { @apply list-decimal pl-5 my-2.5 space-y-2 text-[16.5px] leading-[1.7] text-ink/90; }
 .markdown-body li { @apply break-words; }
 .markdown-body li > ul,
 .markdown-body li > ol { @apply mt-1.5 mb-1; }

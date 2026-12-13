@@ -939,7 +939,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                               <PenLine className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          <div className="rounded-xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden select-text">
+                          <div className="rounded-xl bg-subtle px-4 py-2.5 text-[16.5px] text-ink leading-relaxed break-words overflow-hidden select-text">
                             <div className="whitespace-pre-wrap break-words">{m.content}</div>
                             {m.attachments?.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1">
