@@ -41,6 +41,8 @@ async def get_app_settings(
         "has_nvidia_api_key": bool(settings.nvidia_api_key),
         "nvidia_api_key_masked": mask_secret(settings.nvidia_api_key),
         "nvidia_model": settings.nvidia_model,
+        "has_gemini_api_key": bool(settings.gemini_api_key),
+        "gemini_api_key_masked": mask_secret(settings.gemini_api_key),
         "ollama_base_url": settings.ollama_base_url,
         "ollama_model": settings.ollama_model,
         "ollama_enabled": settings.ollama_enabled,
@@ -74,6 +76,8 @@ def update_provider_settings(
         env_updates["NVIDIA_API_KEY"] = payload.nvidia_api_key.strip()
     if payload.nvidia_model is not None:
         env_updates["NVIDIA_MODEL"] = payload.nvidia_model.strip()
+    if payload.gemini_api_key is not None and payload.gemini_api_key.strip():
+        env_updates["GEMINI_API_KEY"] = payload.gemini_api_key.strip()
     if payload.ollama_base_url is not None:
         env_updates["OLLAMA_BASE_URL"] = payload.ollama_base_url.strip()
     if payload.ollama_model is not None:
@@ -111,6 +115,8 @@ def update_provider_settings(
         "has_nvidia_api_key": bool(settings.nvidia_api_key),
         "nvidia_api_key_masked": mask_secret(settings.nvidia_api_key),
         "nvidia_model": settings.nvidia_model,
+        "has_gemini_api_key": bool(settings.gemini_api_key),
+        "gemini_api_key_masked": mask_secret(settings.gemini_api_key),
         "ollama_base_url": settings.ollama_base_url,
         "ollama_model": settings.ollama_model,
         "ollama_enabled": settings.ollama_enabled,

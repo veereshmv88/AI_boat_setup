@@ -4,6 +4,7 @@
  */
 
 import type { StreamEvent } from "./api";
+import { extractPdfTextClient, extractPptxTextClient } from "./clientDocExtractor";
 
 const LOCAL_USERS_KEY = "pikachu_local_users_v1";
 const LOCAL_CONVS_KEY = "pikachu_local_convs_v1";
@@ -75,6 +76,7 @@ interface LocalConversation {
 interface LocalSettings {
   nvidia_base_url: string;
   nvidia_api_key: string;
+  gemini_api_key?: string;
   nvidia_model: string;
   ollama_base_url: string;
   ollama_model: string;
@@ -170,6 +172,7 @@ function getSettingsState(): LocalSettings {
   return readJson<LocalSettings>(LOCAL_SETTINGS_KEY, {
     nvidia_base_url: "https://integrate.api.nvidia.com/v1",
     nvidia_api_key: "",
+    gemini_api_key: "",
     nvidia_model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     ollama_base_url: "http://localhost:11434/v1",
     ollama_model: "llama3.2",
@@ -257,6 +260,8 @@ export async function handleLocalApiRequest<T>(
       has_nvidia_api_key: Boolean(s.nvidia_api_key),
       nvidia_api_key_masked: maskKey(s.nvidia_api_key),
       nvidia_model: s.nvidia_model,
+      has_gemini_api_key: Boolean(s.gemini_api_key),
+      gemini_api_key_masked: maskKey(s.gemini_api_key || ""),
       ollama_base_url: s.ollama_base_url,
       ollama_model: s.ollama_model,
       ollama_enabled: s.ollama_enabled,
@@ -275,6 +280,10 @@ export async function handleLocalApiRequest<T>(
         typeof bodyObj.nvidia_api_key === "string" && bodyObj.nvidia_api_key.trim()
           ? bodyObj.nvidia_api_key.trim()
           : s.nvidia_api_key,
+      gemini_api_key:
+        typeof bodyObj.gemini_api_key === "string" && bodyObj.gemini_api_key.trim()
+          ? bodyObj.gemini_api_key.trim()
+          : s.gemini_api_key || "",
       nvidia_model: String(bodyObj.nvidia_model || s.nvidia_model).trim(),
       ollama_base_url: String(bodyObj.ollama_base_url || s.ollama_base_url).trim(),
       ollama_model: String(bodyObj.ollama_model || s.ollama_model).trim(),
@@ -399,18 +408,39 @@ export async function handleLocalApiRequest<T>(
     const files = options.body.getAll("files") as File[];
     const created: LocalDoc[] = [];
     for (const file of files) {
+      const lowerName = file.name.toLowerCase();
       const isImg = file.type.startsWith("image/");
+      const isPdf = lowerName.endsWith(".pdf") || file.type === "application/pdf";
+      const isPptx = lowerName.endsWith(".pptx");
       const dataUrl = isImg ? await compressImageToDataUrl(file) : undefined;
-      const textBody = !isImg && file.size < 400_000 ? await file.text().catch(() => "") : "";
+
+      let textBody = "";
+      let pageCount = 1;
+      if (isPdf) {
+        const res = await extractPdfTextClient(file).catch(() => ({ text: "", pageCount: 1 }));
+        textBody = res.text;
+        pageCount = res.pageCount;
+      } else if (isPptx) {
+        const res = await extractPptxTextClient(file).catch(() => ({ text: "", pageCount: 1 }));
+        textBody = res.text;
+        pageCount = res.pageCount;
+      } else if (!isImg && file.size < 400_000) {
+        textBody = await file.text().catch(() => "");
+      }
+
       const doc: LocalDoc = {
         id: Date.now() + Math.floor(Math.random() * 1000),
         project_id: 1,
         original_filename: file.name,
         content_type: file.type || "application/octet-stream",
         file_size: file.size,
-        page_count: 1,
+        page_count: pageCount,
         processing_status: "completed",
-        summary: textBody ? textBody.slice(0, 220) : isImg ? "Image ready for visual analysis" : file.name,
+        summary: textBody
+          ? textBody.slice(0, 220)
+          : isImg
+            ? "Image ready for visual analysis"
+            : file.name,
         extracted_text: textBody,
         data_url: dataUrl,
         created_at: new Date().toISOString(),
@@ -450,6 +480,54 @@ export async function handleLocalApiRequest<T>(
   }
 
   return [] as unknown as T;
+}
+
+function isImageGenerationIntent(prompt: string): boolean {
+  return (
+    /(?:create|generate|make|draw|design|render|paint|produce|sketch)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|logo|poster|banner|icon|wallpaper|sketch|cartoon|portrait)/i.test(
+      prompt
+    ) || /^(?:draw|imagine|paint)\s+/i.test(prompt.trim())
+  );
+}
+
+async function generateImageWithGemini(apiKey: string, prompt: string): Promise<string> {
+  const resp = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ["TEXT", "IMAGE"],
+        },
+      }),
+    }
+  );
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 200)}`);
+  }
+  const data = await resp.json();
+  const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
+    text?: string;
+    inlineData?: { mimeType?: string; data?: string };
+  }>;
+  const blocks: string[] = [];
+  for (const part of parts) {
+    if (part.text) blocks.push(part.text.trim());
+    if (part.inlineData?.data) {
+      const mime = part.inlineData.mimeType || "image/png";
+      blocks.push(`![Generated image](data:${mime};base64,${part.inlineData.data})`);
+    }
+  }
+  if (!blocks.length) {
+    throw new Error("Gemini did not return an image. Try describing the image more clearly.");
+  }
+  return blocks.join("\n\n");
 }
 
 export async function handleLocalStreamChat(
@@ -520,6 +598,45 @@ export async function handleLocalStreamChat(
   const attachedDocs = allDocs.filter((d) => activeDocIds.includes(d.id));
   const imageDocs = attachedDocs.filter((d) => d.data_url);
   const hasImage = imageDocs.length > 0;
+
+  // Automatic Gemini image generation when user asks to create/draw an image
+  if (!hasImage && isImageGenerationIntent(userText)) {
+    const startedAtImg = Date.now();
+    let imgReply = "";
+    if (!s.gemini_api_key) {
+      imgReply =
+        "To generate images, please add your **Gemini API Key** in **Settings → API Keys** (get one at https://aistudio.google.com/apikey).";
+    } else {
+      try {
+        imgReply = await generateImageWithGemini(s.gemini_api_key, userText);
+      } catch (err) {
+        onEvent({
+          type: "error",
+          message: err instanceof Error ? err.message : "Image generation failed.",
+        });
+        return;
+      }
+    }
+    onEvent({ type: "delta", text: imgReply });
+    const latencyImg = Date.now() - startedAtImg;
+    conv.messages.push({
+      id: Date.now() + 1,
+      conversation_id: conv.id,
+      role: "assistant",
+      content: imgReply,
+      mode: "general",
+      model: "gemini-2.5-flash-image",
+      tokens_prompt: 0,
+      tokens_completion: 0,
+      latency_ms: latencyImg,
+      attachments: [],
+      metadata: {},
+      created_at: new Date().toISOString(),
+    });
+    writeJson(LOCAL_CONVS_KEY, convs);
+    onEvent({ type: "done", completion_tokens: 0, latency_ms: latencyImg });
+    return;
+  }
   const effectiveModel =
     hasImage && !chosenModel.includes("-vl-") && !chosenModel.includes("omni")
       ? "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -527,7 +644,7 @@ export async function handleLocalStreamChat(
 
   const docTextContext = attachedDocs
     .filter((d) => d.extracted_text)
-    .map((d) => `[Document: ${d.original_filename}]\n${d.extracted_text.slice(0, 6000)}`)
+    .map((d) => `[Document: ${d.original_filename}]\n${d.extracted_text.slice(0, 24000)}`)
     .join("\n\n");
 
   const priorMessages = conv.messages.slice(-61, -1).map((m) => ({

@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -201,6 +202,29 @@ export function MarkdownRenderer({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          img({ src, alt }) {
+            if (!src) return null;
+            return (
+              <div className="my-3 inline-block max-w-full rounded-xl border border-border bg-surface/50 overflow-hidden">
+                <img
+                  src={src}
+                  alt={alt || "Generated image"}
+                  className="max-w-full max-h-[460px] object-contain block"
+                />
+                {src.startsWith("data:image/") && (
+                  <div className="px-3 py-1.5 border-t border-border flex justify-end bg-subtle/40">
+                    <a
+                      href={src}
+                      download={`pikachu-image-${Date.now()}.png`}
+                      className="inline-flex items-center gap-1.5 text-xs text-ink hover:text-accent font-medium"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Download Image
+                    </a>
+                  </div>
+                )}
+              </div>
+            );
+          },
           table({ children }) {
             return (
               <div className="w-full max-w-full overflow-x-auto rounded-xl border border-border bg-surface/40 my-3.5">

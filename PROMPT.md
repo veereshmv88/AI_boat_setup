@@ -1,4 +1,4 @@
-# Master Build Prompt — Pikachu AI (Web + Windows Desktop App)
+erro# Master Build Prompt — Pikachu AI (Web + Windows Desktop App)
 
 Copy and paste the prompt below into any AI coding agent to build the complete **Pikachu AI** application from scratch on your own device (with your own private API keys configured locally).
 
