@@ -166,9 +166,16 @@ async def _fetch_live_web_context(query: str) -> str:
             # 2. Live Google News RSS for news/political/current-events queries
             if _NEWS_QUERY_RE.search(q):
                 try:
-                    news_q = re.sub(r"\b(?:yesterday|today|tmr|tomorrow|latest|recent|news|headlines)\b", "", q, flags=re.IGNORECASE).strip()
+                    news_q = re.sub(
+                        r"\b(?:what is|what's|tell me|give me|show me|yesterday's|yesterday|today's|today|tmr|tomorrow's|tomorrow|latest|recent|news|headline|headlines|in|of|for|the|about|on)\b",
+                        " ",
+                        q,
+                        flags=re.IGNORECASE,
+                    )
+                    news_q = re.sub(r"['’]s\b", "", news_q)
+                    news_q = re.sub(r"\s+", " ", news_q).strip(" ?!.,:")
                     rss_url = (
-                        f"https://news.google.com/rss/search?q={quote(news_q[:160])}&hl=en-IN&gl=IN&ceid=IN:en"
+                        f"https://news.google.com/rss/search?q={quote((news_q + ' when:2d')[:160])}&hl=en-IN&gl=IN&ceid=IN:en"
                         if news_q
                         else "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en"
                     )
@@ -487,6 +494,11 @@ async def _prepare_chat_turn(
             image_parts.append({"type": "image_url", "image_url": {"url": data_url}})
 
     text_body = payload.message
+    if live_web:
+        text_body += (
+            "\n\n[Live Internet & News Context retrieved right now — use these real-time results directly in your answer with dates and sources:]\n"
+            + live_web
+        )
     if extra_text_blocks:
         text_body += "\n\n" + "\n\n".join(extra_text_blocks)
 

@@ -649,10 +649,15 @@ async function fetchLiveWebContext(query: string): Promise<string> {
   if (/\b(?:news|headline|headlines|politic\w*|election\w*|breaking|yesterday|today|latest|match|cricket|football|market|budget|parliament|government)\b/i.test(q)) {
     try {
       const newsQ = q
-        .replace(/\b(?:yesterday|today|tmr|tomorrow|latest|recent|news|headlines)\b/gi, "")
+        .replace(
+          /\b(?:what is|what's|tell me|give me|show me|yesterday's|yesterday|today's|today|tmr|tomorrow's|tomorrow|latest|recent|news|headline|headlines|in|of|for|the|about|on)\b/gi,
+          " "
+        )
+        .replace(/['’]s\b/g, "")
+        .replace(/\s+/g, " ")
         .trim();
       const rssUrl = newsQ
-        ? `https://news.google.com/rss/search?q=${encodeURIComponent(newsQ.slice(0, 160))}&hl=en-IN&gl=IN&ceid=IN:en`
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent(`${newsQ} when:2d`.slice(0, 160))}&hl=en-IN&gl=IN&ceid=IN:en`
         : "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en";
       const rss = await withTimeout(rssUrl);
       if (rss.ok) {
@@ -891,11 +896,15 @@ export async function handleLocalStreamChat(
     ...priorMessages,
   ];
 
+  const enrichedUserText = liveWeb
+    ? `${userText}\n\n[Live Internet & News Context retrieved right now — use these real-time results directly in your answer with dates and sources:]\n${liveWeb}`
+    : userText;
+
   if (imageDocs.length > 0) {
     apiMessages.push({
       role: "user",
       content: [
-        { type: "text", text: userText },
+        { type: "text", text: enrichedUserText },
         ...imageDocs.map((img) => ({
           type: "image_url",
           image_url: { url: img.data_url! },
@@ -903,7 +912,7 @@ export async function handleLocalStreamChat(
       ],
     });
   } else {
-    apiMessages.push({ role: "user", content: userText });
+    apiMessages.push({ role: "user", content: enrichedUserText });
   }
 
   const startedAt = Date.now();
