@@ -603,64 +603,140 @@ function buildLiveClockContext(): string {
   );
 }
 
+function stripHtmlText(rawHtml: string): string {
+  return rawHtml
+    .replace(/<(?:script|style|noscript)[^>]*>[\s\S]*?<\/(?:script|style|noscript)>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 async function fetchLiveWebContext(query: string): Promise<string> {
   const q = query.trim();
-  if (
-    !q ||
-    !/\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|price|weather|score|stock|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|winner|rate|exchange)\b/i.test(
-      q
-    )
-  ) {
+  const liveRe =
+    /(?:https?:\/\/|\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|headline|headlines|politic\w*|election\w*|price|weather|forecast|temperature|score|stock|bitcoin|crypto|gold|silver|dollar|rupee|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|cricket|football|winner|rate|exchange|search|internet|web)\b)/i;
+  if (!q || !liveRe.test(q)) {
     return "";
   }
-  const snippets: string[] = [];
+  const blocks: string[] = [];
   const encoded = encodeURIComponent(q.slice(0, 240));
-  const withTimeout = (url: string) =>
+  const withTimeout = (url: string, init?: RequestInit) =>
     Promise.race([
-      fetch(url),
-      new Promise<Response>((_, reject) => setTimeout(() => reject(new Error("timeout")), 5000)),
+      fetch(url, init),
+      new Promise<Response>((_, reject) => setTimeout(() => reject(new Error("timeout")), 7000)),
     ]);
 
-  try {
-    const ddgResp = await withTimeout(
-      `https://api.duckduckgo.com/?q=${encoded}&format=json&no_html=1&skip_disambig=1`
-    );
-    if (ddgResp.ok) {
-      const d = await ddgResp.json();
-      if (d?.AbstractText) {
-        const src = d.AbstractURL || d.AbstractSource || "DuckDuckGo";
-        snippets.push(`- ${String(d.AbstractText)} (Source: ${String(src)})`);
+  // 1. Read any URLs pasted by the user
+  const urls = q.match(/https?:\/\/[^\s<>'"`]+/gi)?.slice(0, 2) || [];
+  for (const url of urls) {
+    try {
+      const page = await withTimeout(url);
+      if (page.ok) {
+        const text = stripHtmlText(await page.text()).slice(0, 3500);
+        if (text) blocks.push(`[Fetched Web Page: ${url}]\n${text}`);
       }
-      if (Array.isArray(d?.RelatedTopics)) {
-        for (const rel of d.RelatedTopics.slice(0, 3)) {
-          if (rel?.Text) snippets.push(`- ${String(rel.Text)}`);
+    } catch {
+      // ignore URL fetch errors
+    }
+  }
+
+  // 2. Live Google News RSS for news/political/current-events queries
+  if (/\b(?:news|headline|headlines|politic\w*|election\w*|breaking|yesterday|today|latest|match|cricket|football|market|budget|parliament|government)\b/i.test(q)) {
+    try {
+      const newsQ = q
+        .replace(/\b(?:yesterday|today|tmr|tomorrow|latest|recent|news|headlines)\b/gi, "")
+        .trim();
+      const rssUrl = newsQ
+        ? `https://news.google.com/rss/search?q=${encodeURIComponent(newsQ.slice(0, 160))}&hl=en-IN&gl=IN&ceid=IN:en`
+        : "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en";
+      const rss = await withTimeout(rssUrl);
+      if (rss.ok) {
+        const xml = await rss.text();
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+        const items = Array.from(doc.querySelectorAll("item")).slice(0, 8);
+        const newsLines: string[] = [];
+        for (const item of items) {
+          const title = item.querySelector("title")?.textContent?.trim() || "";
+          const pub = item.querySelector("pubDate")?.textContent?.trim() || "";
+          const src = item.querySelector("source")?.textContent?.trim() || "";
+          if (title) {
+            const meta = [src, pub].filter(Boolean).join(" | ");
+            newsLines.push(`- ${title}${meta ? ` (${meta})` : ""}`);
+          }
         }
+        if (newsLines.length) {
+          blocks.push(`Live News Headlines:\n${newsLines.join("\n")}`);
+        }
+      }
+    } catch {
+      // ignore RSS errors
+    }
+  }
+
+  // 3. DuckDuckGo HTML web search
+  try {
+    const ddgHtml = await withTimeout("https://html.duckduckgo.com/html/", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `q=${encoded}`,
+    });
+    if (ddgHtml.ok) {
+      const htmlText = await ddgHtml.text();
+      const titleMatches = Array.from(
+        htmlText.matchAll(/class="result__a"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)
+      ).slice(0, 6);
+      const snipMatches = Array.from(
+        htmlText.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/g)
+      );
+      const webLines: string[] = [];
+      titleMatches.forEach((m, idx) => {
+        const href = m[1] || "";
+        const tClean = stripHtmlText(m[2] || "");
+        const sClean = snipMatches[idx] ? stripHtmlText(snipMatches[idx][1] || "") : "";
+        if (tClean) {
+          webLines.push(`- ${tClean}${sClean ? `: ${sClean}` : ""}${href ? ` [${href}]` : ""}`);
+        }
+      });
+      if (webLines.length) {
+        blocks.push(`Live Web Search Results:\n${webLines.join("\n")}`);
       }
     }
   } catch {
-    // ignore web lookup errors
+    // ignore DuckDuckGo errors
   }
 
-  try {
-    const wikiResp = await withTimeout(
-      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&utf8=&format=json&srlimit=3&origin=*`
-    );
-    if (wikiResp.ok) {
-      const w = await wikiResp.json();
-      const hits = w?.query?.search || [];
-      for (const h of hits.slice(0, 3)) {
-        const title = String(h?.title || "");
-        const snip = String(h?.snippet || "").replace(/<[^>]+>/g, "").trim();
-        if (title && snip) {
-          snippets.push(`- Wikipedia [${title}]: ${snip}`);
+  // 4. Wikipedia fallback if no results yet
+  if (!blocks.length) {
+    try {
+      const wikiResp = await withTimeout(
+        `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encoded}&utf8=&format=json&srlimit=3&origin=*`
+      );
+      if (wikiResp.ok) {
+        const w = await wikiResp.json();
+        const hits = w?.query?.search || [];
+        const wikiLines: string[] = [];
+        for (const h of hits.slice(0, 3)) {
+          const title = String(h?.title || "");
+          const snip = stripHtmlText(String(h?.snippet || ""));
+          if (title && snip) {
+            wikiLines.push(`- Wikipedia [${title}]: ${snip}`);
+          }
+        }
+        if (wikiLines.length) {
+          blocks.push(`Wikipedia Search Results:\n${wikiLines.join("\n")}`);
         }
       }
+    } catch {
+      // ignore web lookup errors
     }
-  } catch {
-    // ignore web lookup errors
   }
 
-  return snippets.length ? `Live Web Search Results:\n${snippets.slice(0, 6).join("\n")}` : "";
+  return blocks.join("\n\n");
 }
 
 export async function handleLocalStreamChat(

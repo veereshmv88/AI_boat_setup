@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import html as html_lib
 import json
 import re
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
@@ -106,9 +108,21 @@ def _is_image_generation_intent(prompt: str) -> bool:
 
 
 _LIVE_WEB_RE = re.compile(
-    r"\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|price|weather|score|stock|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|winner|rate|exchange)\b",
+    r"(?:https?://|\b(?:today|tomorrow|tmr|yesterday|latest|current|currently|now|live|news|headline|headlines|politic\w*|election\w*|price|weather|forecast|temperature|score|stock|bitcoin|crypto|gold|silver|dollar|rupee|202[5-9]|recent|recently|who is|ceo|president|prime minister|release|version|update|match|cricket|football|winner|rate|exchange|search|internet|web)\b)",
     re.IGNORECASE,
 )
+_NEWS_QUERY_RE = re.compile(
+    r"\b(?:news|headline|headlines|politic\w*|election\w*|breaking|yesterday|today|latest|match|cricket|football|market|budget|parliament|government)\b",
+    re.IGNORECASE,
+)
+_URL_RE = re.compile(r"https?://[^\s<>'\"`]+", re.IGNORECASE)
+
+
+def _strip_html_text(raw_html: str) -> str:
+    cleaned = re.sub(r"<(?:script|style|noscript)[^>]*>.*?</(?:script|style|noscript)>", " ", raw_html, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html_lib.unescape(cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def _build_live_clock_context() -> str:
@@ -126,48 +140,93 @@ def _build_live_clock_context() -> str:
 
 
 async def _fetch_live_web_context(query: str) -> str:
-    """Fetch lightweight live web snippets (DuckDuckGo Instant Answer + Wikipedia) when current data is needed."""
+    """Fetch live web results (URL reader, Google News RSS, DuckDuckGo HTML, Wikipedia) when current data is needed."""
     q = (query or "").strip()
     if not q or not _LIVE_WEB_RE.search(q):
         return ""
-    snippets: List[str] = []
+
+    blocks: List[str] = []
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PikachuAI/1.0"}
     encoded = quote(q[:240])
+
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=7.0, follow_redirects=True, headers=headers) as client:
+            # 1. Read any URLs directly pasted by the user
+            urls = _URL_RE.findall(q)[:2]
+            for url in urls:
+                try:
+                    page = await client.get(url)
+                    if page.status_code < 400 and page.text:
+                        text = _strip_html_text(page.text)[:3500]
+                        if text:
+                            blocks.append(f"[Fetched Web Page: {url}]\n{text}")
+                except Exception:
+                    pass
+
+            # 2. Live Google News RSS for news/political/current-events queries
+            if _NEWS_QUERY_RE.search(q):
+                try:
+                    news_q = re.sub(r"\b(?:yesterday|today|tmr|tomorrow|latest|recent|news|headlines)\b", "", q, flags=re.IGNORECASE).strip()
+                    rss_url = (
+                        f"https://news.google.com/rss/search?q={quote(news_q[:160])}&hl=en-IN&gl=IN&ceid=IN:en"
+                        if news_q
+                        else "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en"
+                    )
+                    rss = await client.get(rss_url)
+                    if rss.status_code == 200 and rss.text:
+                        root = ET.fromstring(rss.text)
+                        news_lines: List[str] = []
+                        for item in root.findall(".//item")[:8]:
+                            title = (item.findtext("title") or "").strip()
+                            pub = (item.findtext("pubDate") or "").strip()
+                            src = (item.findtext("source") or "").strip()
+                            if title:
+                                meta = " | ".join(p for p in (src, pub) if p)
+                                news_lines.append(f"- {title}" + (f" ({meta})" if meta else ""))
+                        if news_lines:
+                            blocks.append("Live News Headlines:\n" + "\n".join(news_lines))
+                except Exception:
+                    pass
+
+            # 3. Live DuckDuckGo HTML web search
             try:
-                ddg = await client.get(
-                    f"https://api.duckduckgo.com/?q={encoded}&format=json&no_html=1&skip_disambig=1"
-                )
-                if ddg.status_code == 200:
-                    d = ddg.json()
-                    if d.get("AbstractText"):
-                        src = d.get("AbstractURL") or d.get("AbstractSource") or "DuckDuckGo"
-                        snippets.append(f"- {d['AbstractText']} (Source: {src})")
-                    for rel in (d.get("RelatedTopics") or [])[:3]:
-                        if isinstance(rel, dict) and rel.get("Text"):
-                            snippets.append(f"- {rel['Text']}")
+                ddg_html = await client.post("https://html.duckduckgo.com/html/", data={"q": q[:240]})
+                if ddg_html.status_code == 200 and ddg_html.text:
+                    titles = re.findall(r'class="result__a"[^>]*href="([^"]*)"[^>]*>(.*?)</a>', ddg_html.text, flags=re.DOTALL)
+                    snips = re.findall(r'class="result__snippet"[^>]*>(.*?)</(?:a|div|span)>', ddg_html.text, flags=re.DOTALL)
+                    web_lines: List[str] = []
+                    for idx, (href, raw_t) in enumerate(titles[:6]):
+                        t_clean = _strip_html_text(raw_t)
+                        s_clean = _strip_html_text(snips[idx]) if idx < len(snips) else ""
+                        if t_clean:
+                            web_lines.append(f"- {t_clean}" + (f": {s_clean}" if s_clean else "") + (f" [{href}]" if href else ""))
+                    if web_lines:
+                        blocks.append("Live Web Search Results:\n" + "\n".join(web_lines))
             except Exception:
                 pass
 
-            try:
-                wiki = await client.get(
-                    f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded}&utf8=&format=json&srlimit=3"
-                )
-                if wiki.status_code == 200:
-                    hits = (wiki.json().get("query") or {}).get("search") or []
-                    for h in hits[:3]:
-                        title = h.get("title", "")
-                        raw_snip = re.sub(r"<[^>]+>", "", str(h.get("snippet") or "")).strip()
-                        if title and raw_snip:
-                            snippets.append(f"- Wikipedia [{title}]: {raw_snip}")
-            except Exception:
-                pass
+            # 4. Wikipedia quick search fallback/enrichment
+            if not blocks:
+                try:
+                    wiki = await client.get(
+                        f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded}&utf8=&format=json&srlimit=3"
+                    )
+                    if wiki.status_code == 200:
+                        hits = (wiki.json().get("query") or {}).get("search") or []
+                        wiki_lines: List[str] = []
+                        for h in hits[:3]:
+                            title = h.get("title", "")
+                            raw_snip = _strip_html_text(str(h.get("snippet") or ""))
+                            if title and raw_snip:
+                                wiki_lines.append(f"- Wikipedia [{title}]: {raw_snip}")
+                        if wiki_lines:
+                            blocks.append("Wikipedia Search Results:\n" + "\n".join(wiki_lines))
+                except Exception:
+                    pass
     except Exception:
         return ""
 
-    if not snippets:
-        return ""
-    return "Live Web Search Results:\n" + "\n".join(snippets[:6])
+    return "\n\n".join(blocks)
 
 
 def _build_image_prompt(messages: List[Dict[str, Any]], user_prompt: str) -> str:
