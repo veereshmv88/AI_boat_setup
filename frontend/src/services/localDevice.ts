@@ -298,6 +298,53 @@ export async function handleLocalApiRequest<T>(
 
   if (pathname === "/api/settings/test-provider" && method === "POST") {
     const s = getSettingsState();
+    if (String(bodyObj.provider || "") === "gemini") {
+      if (!s.gemini_api_key) {
+        return { ok: false, message: "Please enter and save your Gemini API key first." } as T;
+      }
+      try {
+        const resp = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": s.gemini_api_key,
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: "Reply with: Connected" }] }],
+            }),
+          }
+        );
+        if (resp.status === 401 || resp.status === 403) {
+          return {
+            ok: false,
+            message: "Gemini authentication failed (401/403). Please verify your Gemini API key.",
+          } as T;
+        }
+        if (resp.status === 429) {
+          return {
+            ok: false,
+            message: "Gemini API key is valid, but quota/rate limit (429) was exceeded.",
+          } as T;
+        }
+        if (!resp.ok) {
+          return { ok: false, message: `Gemini returned HTTP ${resp.status}` } as T;
+        }
+        const data = await resp.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "Connected";
+        return {
+          ok: true,
+          message: "Gemini API key connected!",
+          sample_reply: String(reply).trim().slice(0, 80),
+        } as T;
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error reaching Gemini API.",
+        } as T;
+      }
+    }
     if (!s.nvidia_api_key) {
       return { ok: false, message: "Please enter and save your NVIDIA API key first." } as T;
     }
@@ -507,6 +554,11 @@ async function generateImageWithGemini(apiKey: string, prompt: string): Promise<
       }),
     }
   );
+  if (resp.status === 429) {
+    throw new Error(
+      "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
+    );
+  }
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     throw new Error(`Gemini API error (${resp.status}): ${errText.slice(0, 200)}`);

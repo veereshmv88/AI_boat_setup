@@ -124,6 +124,10 @@ async def _generate_image_with_gemini(api_key: str, prompt: str) -> str:
                 "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
             },
         )
+    if resp.status_code == 429:
+        raise RuntimeError(
+            "Gemini image generation quota exceeded (429). Google AI Studio's Free Tier has 0 quota for image generation — enable billing in Google AI Studio or use a paid-tier Gemini key."
+        )
     if resp.status_code >= 400:
         raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:220]}")
     data = resp.json()

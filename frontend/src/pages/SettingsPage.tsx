@@ -99,7 +99,7 @@ export function SettingsPage() {
     }
   };
 
-  const handleTest = async (provider: "nvidia" | "ollama") => {
+  const handleTest = async (provider: "nvidia" | "ollama" | "gemini") => {
     setTesting(true);
     setTestResult(null);
     try {
@@ -294,7 +294,7 @@ export function SettingsPage() {
 
             <div className="flex flex-wrap gap-2 pt-1">
               <Button type="submit" size="sm">
-                <Save className="w-3.5 h-3.5" /> Save API Key
+                <Save className="w-3.5 h-3.5" /> Save API Keys
               </Button>
               <Button
                 type="button"
@@ -304,7 +304,17 @@ export function SettingsPage() {
                 onClick={() => handleTest("nvidia")}
               >
                 <PlugZap className="w-3.5 h-3.5" />
-                {testing ? "Testing..." : "Test Connection"}
+                {testing ? "Testing..." : "Test NVIDIA"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={testing}
+                onClick={() => handleTest("gemini")}
+              >
+                <PlugZap className="w-3.5 h-3.5" />
+                {testing ? "Testing..." : "Test Gemini"}
               </Button>
             </div>
           </form>
