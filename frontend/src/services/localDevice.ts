@@ -532,6 +532,84 @@ function isImageGenerationIntent(prompt: string): boolean {
   );
 }
 
+async function generateImageWithNvidia(
+  apiKey: string,
+  baseUrl: string,
+  prompt: string
+): Promise<string> {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  };
+  const models = [
+    "black-forest-labs/flux.1-schnell",
+    "black-forest-labs/flux.1-dev",
+    "stabilityai/stable-diffusion-3.5-large",
+  ];
+  let lastErr = "";
+
+  for (const modelName of models) {
+    const resp = await fetch(`${cleanBase}/images/generations`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: modelName,
+        prompt: prompt.slice(0, 1000),
+        size: "1024x1024",
+        response_format: "b64_json",
+      }),
+    });
+    if (resp.status === 404 || resp.status === 405 || resp.status === 422) {
+      lastErr = `${modelName}: HTTP ${resp.status}`;
+      continue;
+    }
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => "");
+      lastErr = `NVIDIA image API error (${resp.status}): ${txt.slice(0, 180)}`;
+      continue;
+    }
+    const data = await resp.json();
+    const item = data?.data?.[0];
+    if (item?.b64_json) {
+      return `![Generated image](data:image/png;base64,${item.b64_json})`;
+    }
+    if (item?.url) {
+      return `![Generated image](${item.url})`;
+    }
+  }
+
+  for (const modelName of models) {
+    const resp = await fetch(`https://ai.api.nvidia.com/v1/genai/${modelName}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: prompt.slice(0, 1000),
+        width: 1024,
+        height: 1024,
+        steps: modelName.includes("schnell") ? 4 : 25,
+      }),
+    });
+    if (resp.status === 404 || resp.status === 405 || resp.status === 422) {
+      lastErr = `${modelName}: HTTP ${resp.status}`;
+      continue;
+    }
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => "");
+      lastErr = `NVIDIA genai API error (${resp.status}): ${txt.slice(0, 180)}`;
+      continue;
+    }
+    const data = await resp.json();
+    const b64 = data?.artifacts?.[0]?.base64 || data?.image;
+    if (b64) {
+      return `![Generated image](data:image/png;base64,${b64})`;
+    }
+  }
+
+  throw new Error(lastErr || "NVIDIA image generation did not return an image.");
+}
+
 async function generateImageWithGemini(apiKey: string, prompt: string): Promise<string> {
   const candidateModels = [
     "gemini-3.1-flash-image-preview",
@@ -664,24 +742,45 @@ export async function handleLocalStreamChat(
   const imageDocs = attachedDocs.filter((d) => d.data_url);
   const hasImage = imageDocs.length > 0;
 
-  // Automatic Gemini image generation when user asks to create/draw an image
+  // Automatic image generation (Gemini first, with automatic NVIDIA NIM fallback)
   if (!hasImage && isImageGenerationIntent(userText)) {
     const startedAtImg = Date.now();
     let imgReply = "";
-    if (!s.gemini_api_key) {
-      imgReply =
-        "To generate images, please add your **Gemini API Key** in **Settings → API Keys** (get one at https://aistudio.google.com/apikey).";
-    } else {
+    let imgModel = "gemini-3.1-flash-image-preview";
+    let geminiErr = "";
+
+    if (s.gemini_api_key) {
       try {
         imgReply = await generateImageWithGemini(s.gemini_api_key, userText);
       } catch (err) {
+        geminiErr = err instanceof Error ? err.message : "Gemini image generation failed.";
+      }
+    }
+
+    if (!imgReply && s.nvidia_api_key) {
+      try {
+        imgReply = await generateImageWithNvidia(s.nvidia_api_key, s.nvidia_base_url, userText);
+        imgModel = "black-forest-labs/flux.1-schnell";
+      } catch (nvErr) {
+        const nvMsg = nvErr instanceof Error ? nvErr.message : "NVIDIA image generation failed.";
         onEvent({
           type: "error",
-          message: err instanceof Error ? err.message : "Image generation failed.",
+          message: geminiErr ? `${geminiErr}\n\nNVIDIA fallback also failed: ${nvMsg}` : nvMsg,
         });
         return;
       }
     }
+
+    if (!imgReply) {
+      onEvent({
+        type: "error",
+        message:
+          geminiErr ||
+          "To generate images, please add your NVIDIA API Key or Gemini API Key in Settings → API Keys.",
+      });
+      return;
+    }
+
     onEvent({ type: "delta", text: imgReply });
     const latencyImg = Date.now() - startedAtImg;
     conv.messages.push({
@@ -690,7 +789,7 @@ export async function handleLocalStreamChat(
       role: "assistant",
       content: imgReply,
       mode: "general",
-      model: "gemini-2.5-flash-image",
+      model: imgModel,
       tokens_prompt: 0,
       tokens_completion: 0,
       latency_ms: latencyImg,

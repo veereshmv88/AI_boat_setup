@@ -111,6 +111,106 @@ def _build_gemini_image_prompt(messages: List[Dict[str, Any]], user_prompt: str)
     return user_prompt
 
 
+async def _generate_image_with_nvidia(api_key: str, base_url: str, prompt: str) -> str:
+    """Generate an image via NVIDIA NIM using the user's configured NVIDIA API key."""
+    clean_base = base_url.rstrip("/")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    openai_models = [
+        "black-forest-labs/flux.1-schnell",
+        "black-forest-labs/flux.1-dev",
+        "stabilityai/stable-diffusion-3.5-large",
+    ]
+    genai_models = [
+        "black-forest-labs/flux.1-schnell",
+        "black-forest-labs/flux.1-dev",
+        "stabilityai/stable-diffusion-3.5-large",
+    ]
+    last_err = ""
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        for model_name in openai_models:
+            resp = await client.post(
+                f"{clean_base}/images/generations",
+                headers=headers,
+                json={
+                    "model": model_name,
+                    "prompt": prompt[:1000],
+                    "size": "1024x1024",
+                    "response_format": "b64_json",
+                },
+            )
+            if resp.status_code in (404, 405, 422):
+                last_err = f"{model_name}: HTTP {resp.status_code}"
+                continue
+            if resp.status_code >= 400:
+                last_err = f"NVIDIA image API error ({resp.status_code}): {resp.text[:200]}"
+                continue
+            data = resp.json()
+            item = (data.get("data") or [{}])[0]
+            if item.get("b64_json"):
+                return f"![Generated image](data:image/png;base64,{item['b64_json']})"
+            if item.get("url"):
+                return f"![Generated image]({item['url']})"
+
+        for model_name in genai_models:
+            resp = await client.post(
+                f"https://ai.api.nvidia.com/v1/genai/{model_name}",
+                headers=headers,
+                json={
+                    "prompt": prompt[:1000],
+                    "width": 1024,
+                    "height": 1024,
+                    "steps": 4 if "schnell" in model_name else 25,
+                },
+            )
+            if resp.status_code in (404, 405, 422):
+                last_err = f"{model_name}: HTTP {resp.status_code}"
+                continue
+            if resp.status_code >= 400:
+                last_err = f"NVIDIA genai API error ({resp.status_code}): {resp.text[:200]}"
+                continue
+            data = resp.json()
+            art = (data.get("artifacts") or [{}])[0]
+            b64 = art.get("base64") or data.get("image")
+            if b64:
+                return f"![Generated image](data:image/png;base64,{b64})"
+
+    raise RuntimeError(last_err or "NVIDIA image generation did not return an image.")
+
+
+async def _generate_image_with_fallback(settings: Any, prompt: str) -> tuple[str, str, str]:
+    """Try Gemini image generation first; fall back to NVIDIA NIM if Gemini is unset, 404, or 429."""
+    gemini_err: Optional[str] = None
+    if settings.gemini_api_key:
+        try:
+            content = await _generate_image_with_gemini(settings.gemini_api_key, prompt)
+            return content, "gemini", "gemini-3.1-flash-image-preview"
+        except Exception as exc:
+            gemini_err = str(exc)
+
+    if settings.nvidia_api_key:
+        try:
+            content = await _generate_image_with_nvidia(
+                settings.nvidia_api_key,
+                settings.nvidia_base_url,
+                prompt,
+            )
+            return content, "nvidia", "black-forest-labs/flux.1-schnell"
+        except Exception as nv_exc:
+            if gemini_err:
+                raise RuntimeError(f"{gemini_err}\n\nNVIDIA fallback also failed: {nv_exc}") from nv_exc
+            raise RuntimeError(str(nv_exc)) from nv_exc
+
+    if gemini_err:
+        raise RuntimeError(gemini_err)
+    raise RuntimeError(
+        "To generate images, please add your **NVIDIA API Key** or **Gemini API Key** in **Settings → API Keys**."
+    )
+
+
 async def _generate_image_with_gemini(api_key: str, prompt: str) -> str:
     candidate_models = [
         "gemini-3.1-flash-image-preview",
@@ -325,24 +425,19 @@ async def chat_completion(
     if _is_image_generation_intent(payload.message) and isinstance(messages[-1].get("content"), str):
         settings = get_settings()
         t0 = time.perf_counter()
-        if not settings.gemini_api_key:
-            img_content = (
-                "To generate images, please add your **Gemini API Key** in **Settings → API Keys** "
-                "(get one at https://aistudio.google.com/apikey)."
-            )
-        else:
-            try:
-                img_prompt = _build_gemini_image_prompt(messages, payload.message)
-                img_content = await _generate_image_with_gemini(settings.gemini_api_key, img_prompt)
-            except Exception as exc:
-                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        img_model = "gemini-3.1-flash-image-preview"
+        try:
+            img_prompt = _build_gemini_image_prompt(messages, payload.message)
+            img_content, _img_provider, img_model = await _generate_image_with_fallback(settings, img_prompt)
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
         latency_ms = int((time.perf_counter() - t0) * 1000)
         assistant_msg = Message(
             conversation_id=conv.id,
             role="assistant",
             content=img_content,
             mode=payload.mode,
-            model="gemini-2.5-flash-image",
+            model=img_model,
             tokens_prompt=0,
             tokens_completion=0,
             latency_ms=latency_ms,
@@ -451,27 +546,21 @@ async def chat_stream(
         settings = get_settings()
 
         async def gemini_event_generator():
-            yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conv.id, 'provider': 'gemini', 'model': 'gemini-2.5-flash-image'})}\n\n"
             t0 = time.perf_counter()
-            if not settings.gemini_api_key:
-                img_content = (
-                    "To generate images, please add your **Gemini API Key** in **Settings → API Keys** "
-                    "(get one at https://aistudio.google.com/apikey)."
-                )
-            else:
-                try:
-                    img_prompt = _build_gemini_image_prompt(messages, payload.message)
-                    img_content = await _generate_image_with_gemini(settings.gemini_api_key, img_prompt)
-                except Exception as exc:
-                    yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
-                    return
+            try:
+                img_prompt = _build_gemini_image_prompt(messages, payload.message)
+                img_content, img_provider, img_model = await _generate_image_with_fallback(settings, img_prompt)
+            except Exception as exc:
+                yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+                return
+            yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conv.id, 'provider': img_provider, 'model': img_model})}\n\n"
             latency_ms = int((time.perf_counter() - t0) * 1000)
             assistant_msg = Message(
                 conversation_id=conv.id,
                 role="assistant",
                 content=img_content,
                 mode=payload.mode,
-                model="gemini-2.5-flash-image",
+                model=img_model,
                 tokens_prompt=0,
                 tokens_completion=0,
                 latency_ms=latency_ms,
