@@ -329,6 +329,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     overridePrompt?: string;
     editMessageId?: number;
   }) => {
+    if (isStreaming) return;
     const baseText = (opts?.overridePrompt ?? input).trim();
     if (!baseText && !opts?.regenerate) return;
     const text =
@@ -435,6 +436,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       );
 
       setInlineAttachments([]);
+      setSelectedDocIds([]);
       if (activeConvId) {
         const refreshed = await apiRequest<Conversation & { messages: Message[] }>(
           `/api/conversations/${activeConvId}`

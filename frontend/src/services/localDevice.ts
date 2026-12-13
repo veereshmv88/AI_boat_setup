@@ -846,16 +846,19 @@ export async function handleLocalStreamChat(
   writeJson(LOCAL_CONVS_KEY, convs);
   onEvent({ type: "meta", conversation_id: conv.id });
 
-  // Build OpenAI-compatible payload (include attached images or text docs from local storage)
+  // Build OpenAI-compatible payload:
+  // - Only send raw image_url parts on the turn where the user actually attached them (requestedDocIds).
+  //   Earlier image transcriptions are already in conversation history, so we never re-trigger image transcription on unrelated follow-ups.
   const requestedDocIds = Array.isArray(body.document_ids) ? (body.document_ids as number[]) : [];
   if (requestedDocIds.length > 0) {
     conv.document_ids = Array.from(new Set([...(conv.document_ids || []), ...requestedDocIds]));
   }
-  const activeDocIds = requestedDocIds.length > 0 ? requestedDocIds : conv.document_ids || [];
   const allDocs = readJson<LocalDoc[]>(LOCAL_DOCS_KEY, []);
-  const attachedDocs = allDocs.filter((d) => activeDocIds.includes(d.id));
-  const imageDocs = attachedDocs.filter((d) => d.data_url);
+  const currentTurnDocs = allDocs.filter((d) => requestedDocIds.includes(d.id));
+  const imageDocs = currentTurnDocs.filter((d) => d.data_url);
   const hasImage = imageDocs.length > 0;
+  const textDocIds = requestedDocIds.length > 0 ? requestedDocIds : conv.document_ids || [];
+  const attachedDocs = allDocs.filter((d) => textDocIds.includes(d.id) && d.extracted_text);
 
   // Automatic image generation (NVIDIA NIM first, then free Pollinations.ai fallback)
   if (!hasImage && isImageGenerationIntent(userText)) {
@@ -936,7 +939,8 @@ export async function handleLocalStreamChat(
         "every arrow must touch the exact circle border with zero gaps using <marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto'><path d='M 0 1 L 10 5 L 0 9 z' fill='#9ca3af'/></marker>; " +
         "self-loops use M (cx-14),(cy-35) C (cx-28),(cy-92) (cx+28),(cy-92) (cx+14),(cy-35); " +
         "use filled state circles with centered white text (start fill='#4b5563', middle fill='#0f6b58', final fill='#4338ca' with inner ring r=32) and stroke='#9ca3af' arrows. " +
-        "Always read the ENTIRE conversation history carefully and maintain full continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or references earlier messages or quoted text, build directly on everything discussed so far. " +
+        "Always read the ENTIRE conversation history carefully and maintain full continuity: when the user asks follow-ups like 'continue', 'give next content', 'next', or replies with a short confirmation like 'ok', 'yes', 'sure', or 'go ahead', immediately fulfill the exact offer or topic from your previous message — never ignore your own offer or re-transcribe earlier images. " +
+        "When a user asks a new question on a new topic, answer it directly on its own merits without forcing unrelated ties back to an earlier image or question. " +
         "Provide comprehensive, advanced, well-structured, and deeply detailed explanations with clear examples, edge cases, and practical depth rather than shallow summaries. " +
         "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts.\n\n" +
         liveClock +
