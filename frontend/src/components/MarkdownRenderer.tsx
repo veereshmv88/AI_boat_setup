@@ -1,9 +1,8 @@
-import { Download } from "lucide-react";
+import { AlertCircle, Check, Copy, Download, Eye, Maximize2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import mermaid from "mermaid";
-import { AlertCircle, Check, Copy, Maximize2 } from "lucide-react";
 import { useAppStore } from "@/stores/authStore";
 
 function cleanupMermaidTempNodes(renderId: string) {
@@ -164,6 +163,17 @@ function CodeBlock({
       <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-subtle/80 text-[11px] font-mono text-muted">
         <span>{lang || "code"}</span>
         <div className="flex items-center gap-3">
+          {onOpenArtifact && (lang === "html" || lang === "svg") && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenArtifact(lang === "svg" ? "SVG Preview" : "HTML Preview", lang, code)
+              }
+              className="inline-flex items-center gap-1 text-accent hover:text-accent-hover font-medium"
+            >
+              <Eye className="w-3 h-3" /> Preview
+            </button>
+          )}
           {onOpenArtifact && code.split("\n").length >= 4 && (
             <button
               type="button"
@@ -211,17 +221,35 @@ export function MarkdownRenderer({
                   alt={alt || "Generated image"}
                   className="max-w-full max-h-[460px] object-contain block"
                 />
-                {src.startsWith("data:image/") && (
-                  <div className="px-3 py-1.5 border-t border-border flex justify-end bg-subtle/40">
-                    <a
-                      href={src}
-                      download={`pikachu-image-${Date.now()}.png`}
-                      className="inline-flex items-center gap-1.5 text-xs text-ink hover:text-accent font-medium"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Image
-                    </a>
-                  </div>
-                )}
+                <div className="px-3 py-1.5 border-t border-border flex justify-end bg-subtle/40">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        let href = src;
+                        if (!src.startsWith("data:image/")) {
+                          const resp = await fetch(src);
+                          const blob = await resp.blob();
+                          href = URL.createObjectURL(blob);
+                        }
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.download = `pikachu-image-${Date.now()}.png`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        if (!src.startsWith("data:image/")) {
+                          setTimeout(() => URL.revokeObjectURL(href), 2000);
+                        }
+                      } catch {
+                        window.open(src, "_blank", "noopener,noreferrer");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs text-ink hover:text-accent font-medium"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download Image
+                  </button>
+                </div>
               </div>
             );
           },

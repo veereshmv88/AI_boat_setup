@@ -143,6 +143,7 @@ class ChatRequest(BaseModel):
     attachments: List[ChatAttachment] = Field(default_factory=list)
     document_ids: List[int] = Field(default_factory=list)
     regenerate_last: bool = Field(default=False)
+    edit_message_id: Optional[int] = None
 
 
 class MessageResponse(BaseModel):
@@ -171,6 +172,7 @@ class ConversationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     message_count: int = 0
+    is_pinned: bool = False
 
 
 class ConversationDetailResponse(ConversationResponse):

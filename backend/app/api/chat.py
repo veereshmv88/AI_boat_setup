@@ -28,7 +28,7 @@ from app.core.config import VERIFIED_NVIDIA_MODELS, get_settings
 from app.core.security import get_current_user
 from app.database.session import get_db
 from app.document_intelligence.vision_analyzer import resolve_vision_model
-from app.models.entities import Conversation, Document, Message, Project, User
+from app.models.entities import Conversation, Document, Message, Project, Setting, User
 from app.schemas.schemas import (
     ChatRequest,
     ConversationDetailResponse,
@@ -405,7 +405,14 @@ async def _prepare_chat_turn(
         conv.model = chosen_model
         db.commit()
 
-    # Handle regenerate_last cleanly
+    # Handle edit_message_id (truncate from edited message onward) or regenerate_last cleanly
+    if payload.edit_message_id is not None:
+        db.query(Message).filter(
+            Message.conversation_id == conv.id,
+            Message.id >= payload.edit_message_id,
+        ).delete(synchronize_session=False)
+        db.commit()
+
     if payload.regenerate_last:
         last_msg = (
             db.query(Message)
@@ -452,7 +459,23 @@ async def _prepare_chat_turn(
     )
     live_clock = _build_live_clock_context()
     live_web = await _fetch_live_web_context(payload.message)
+    pref_row = (
+        db.query(Setting)
+        .filter(Setting.user_id == user.id, Setting.key == "preferences")
+        .first()
+    )
+    custom_instructions = ""
+    if pref_row and pref_row.value_json:
+        try:
+            prefs = json.loads(pref_row.value_json)
+            if isinstance(prefs, dict):
+                custom_instructions = str(prefs.get("custom_instructions") or "").strip()
+        except Exception:
+            custom_instructions = ""
+
     system_prompt = f"{agent.system_prompt}\n\n{live_clock}"
+    if custom_instructions:
+        system_prompt += f"\n\nUser Custom Instructions (follow these preferences in your responses):\n{custom_instructions[:2000]}"
     if live_web:
         system_prompt += f"\n\n{live_web}"
     if project_ctx:
@@ -780,16 +803,62 @@ async def chat_stream(
     )
 
 
+def _get_pinned_ids(db: Session, user_id: int) -> set[int]:
+    row = (
+        db.query(Setting)
+        .filter(Setting.user_id == user_id, Setting.key == "pinned_conversations")
+        .first()
+    )
+    if not row or not row.value_json:
+        return set()
+    try:
+        raw = json.loads(row.value_json)
+        return {int(x) for x in raw} if isinstance(raw, list) else set()
+    except Exception:
+        return set()
+
+
+def _set_pinned_id(db: Session, user_id: int, conv_id: int, pinned: bool) -> set[int]:
+    ids = _get_pinned_ids(db, user_id)
+    if pinned:
+        ids.add(conv_id)
+    else:
+        ids.discard(conv_id)
+    row = (
+        db.query(Setting)
+        .filter(Setting.user_id == user_id, Setting.key == "pinned_conversations")
+        .first()
+    )
+    val = json.dumps(sorted(ids))
+    if row:
+        row.value_json = val
+    else:
+        db.add(Setting(user_id=user_id, key="pinned_conversations", value_json=val))
+    db.commit()
+    return ids
+
+
 @router.get("/api/conversations", response_model=List[ConversationResponse])
 def list_conversations(
     project_id: Optional[int] = None,
+    q: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Conversation).filter(Conversation.user_id == current_user.id)
+    query = db.query(Conversation).filter(Conversation.user_id == current_user.id)
     if project_id is not None:
-        q = q.filter(Conversation.project_id == project_id)
-    convs = q.order_by(Conversation.updated_at.desc()).all()
+        query = query.filter(Conversation.project_id == project_id)
+    convs = query.order_by(Conversation.updated_at.desc()).all()
+    needle = (q or "").strip().lower()
+    if needle:
+        convs = [
+            c
+            for c in convs
+            if needle in (c.title or "").lower()
+            or any(needle in (m.content or "").lower() for m in c.messages)
+        ]
+    pinned_ids = _get_pinned_ids(db, current_user.id)
+    convs.sort(key=lambda c: (0 if c.id in pinned_ids else 1))
     return [
         ConversationResponse(
             id=c.id,
@@ -801,6 +870,7 @@ def list_conversations(
             created_at=c.created_at,
             updated_at=c.updated_at,
             message_count=len(c.messages),
+            is_pinned=c.id in pinned_ids,
         )
         for c in convs
     ]
@@ -819,6 +889,7 @@ def get_conversation(
     )
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+    pinned_ids = _get_pinned_ids(db, current_user.id)
     return ConversationDetailResponse(
         id=conv.id,
         project_id=conv.project_id,
@@ -829,6 +900,7 @@ def get_conversation(
         created_at=conv.created_at,
         updated_at=conv.updated_at,
         message_count=len(conv.messages),
+        is_pinned=conv.id in pinned_ids,
         messages=[_to_message_response(m) for m in conv.messages],
     )
 
@@ -847,12 +919,16 @@ def rename_conversation(
     )
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-    new_title = str(payload.get("title") or "").strip()[:120]
-    if not new_title:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title cannot be empty.")
-    conv.title = new_title
-    db.commit()
-    db.refresh(conv)
+    if "title" in payload:
+        new_title = str(payload.get("title") or "").strip()[:120]
+        if not new_title:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Title cannot be empty.")
+        conv.title = new_title
+        db.commit()
+        db.refresh(conv)
+    pinned_ids = _get_pinned_ids(db, current_user.id)
+    if "is_pinned" in payload:
+        pinned_ids = _set_pinned_id(db, current_user.id, conv.id, bool(payload.get("is_pinned")))
     return ConversationResponse(
         id=conv.id,
         project_id=conv.project_id,
@@ -863,6 +939,7 @@ def rename_conversation(
         created_at=conv.created_at,
         updated_at=conv.updated_at,
         message_count=len(conv.messages),
+        is_pinned=conv.id in pinned_ids,
     )
 
 

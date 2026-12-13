@@ -8,10 +8,13 @@ import {
   Check,
   Code2,
   Copy,
+  Download,
+  Eye,
   FileText,
   MessageSquare,
   PenLine,
   Plus,
+  Printer,
   RefreshCw,
   Square,
   Trash2,
@@ -91,7 +94,10 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   >([]);
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalItem[]>([]);
   const [artifact, setArtifact] = useState<ActiveArtifact | null>(null);
+  const [artifactViewMode, setArtifactViewMode] = useState<"preview" | "code">("preview");
   const [artifactCopied, setArtifactCopied] = useState(false);
+  const [editingMsgId, setEditingMsgId] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState("");
   const [selectionMenu, setSelectionMenu] = useState<{
     text: string;
     x: number;
@@ -271,17 +277,69 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     queryClient.invalidateQueries({ queryKey: ["documents"] });
   };
 
-  const sendMessage = async (opts?: { regenerate?: boolean; overridePrompt?: string }) => {
+  const exportMarkdown = (title: string, mdContent: string) => {
+    const safeName = (title || "pikachu-chat")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "pikachu-chat";
+    const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safeName}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const exportPdfPrint = (title: string, bodyText: string) => {
+    const escaped = bodyText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br/>");
+    const win = window.open("", "_blank");
+    if (!win) {
+      window.print();
+      return;
+    }
+    win.document.write(
+      `<!doctype html><html><head><title>${title.replace(/</g, "&lt;")}</title>` +
+        `<style>@page{size:A4;margin:18mm;}body{font-family:Georgia,serif;line-height:1.6;color:#111;max-width:740px;margin:0 auto;padding:24px;}h1{font-size:18px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-bottom:16px;}div{font-size:14px;white-space:normal;word-wrap:break-word;}</style>` +
+        `</head><body><h1>${title.replace(/</g, "&lt;")}</h1><div>${escaped}</div></body></html>`
+    );
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+  };
+
+  const formatConversationMarkdown = () => {
+    const header = `# ${activeConversationTitle || "Pikachu Chat"}\n\n`;
+    return (
+      header +
+      messages
+        .map((m) => `### ${m.role === "user" ? "You" : "Pikachu"}\n\n${m.content}`)
+        .join("\n\n---\n\n")
+    );
+  };
+
+  const sendMessage = async (opts?: {
+    regenerate?: boolean;
+    overridePrompt?: string;
+    editMessageId?: number;
+  }) => {
     const baseText = (opts?.overridePrompt ?? input).trim();
     if (!baseText && !opts?.regenerate) return;
     const text =
-      !opts?.regenerate && quotedContext
+      !opts?.regenerate && !opts?.editMessageId && quotedContext
         ? `Regarding:\n> ${quotedContext.replace(/\n/g, "\n> ")}\n\n${baseText}`
         : baseText;
 
     setErrorMsg("");
     setIsStreaming(true);
     setStreamingContent("");
+    setEditingMsgId(null);
     if (!opts?.regenerate) {
       setQuotedContext("");
       setSelectionMenu(null);
@@ -309,8 +367,15 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         metadata: {},
         created_at: new Date().toISOString(),
       };
-      setMessages((prev) => [...prev, optimisticUser]);
-      setInput("");
+      setMessages((prev) => {
+        if (opts?.editMessageId) {
+          const idx = prev.findIndex((m) => m.id === opts.editMessageId);
+          const base = idx >= 0 ? prev.slice(0, idx) : prev;
+          return [...base, optimisticUser];
+        }
+        return [...prev, optimisticUser];
+      });
+      if (!opts?.overridePrompt) setInput("");
     } else {
       setMessages((prev) =>
         prev.length && prev[prev.length - 1].role === "assistant"
@@ -335,6 +400,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           attachments: inlineAttachments,
           document_ids: selectedDocIds,
           regenerate_last: Boolean(opts?.regenerate),
+          edit_message_id: opts?.editMessageId,
         },
         (ev) => {
           if (ev.type === "meta" && ev.conversation_id) {
@@ -709,6 +775,35 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               </span>
             </div>
             <div className="flex items-center gap-1.5">
+              {messages.length > 0 && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      exportMarkdown(activeConversationTitle, formatConversationMarkdown())
+                    }
+                    title="Export chat as Markdown (.md)"
+                  >
+                    <Download className="w-3.5 h-3.5" /> .md
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      exportPdfPrint(
+                        activeConversationTitle,
+                        messages
+                          .map((m) => `${m.role === "user" ? "You" : "Pikachu"}:\n${m.content}`)
+                          .join("\n\n---\n\n")
+                      )
+                    }
+                    title="Save or print chat as PDF"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> PDF
+                  </Button>
+                </>
+              )}
               <Button size="sm" variant="ghost" onClick={startNewChat}>
                 <Plus className="w-3.5 h-3.5" /> New chat
               </Button>
@@ -796,17 +891,64 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               <div className="w-full max-w-[740px] mx-auto space-y-6 select-text">
                 {messages.map((m, idx) =>
                   m.role === "user" ? (
-                    <div key={m.id} className="flex justify-end w-full">
-                      <div className="max-w-[82%] rounded-xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden select-text">
-                        <div className="whitespace-pre-wrap break-words">{m.content}</div>
-                        {m.attachments?.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {m.attachments.map((a, i) => (
-                              <Badge key={i}>{a.filename}</Badge>
-                            ))}
+                    <div key={m.id} className="group flex justify-end w-full">
+                      {editingMsgId === m.id ? (
+                        <div className="w-full max-w-[85%] rounded-xl border border-accent bg-surface p-3 space-y-2">
+                          <textarea
+                            rows={3}
+                            value={editDraft}
+                            onChange={(e) => setEditDraft(e.target.value)}
+                            className="w-full bg-transparent text-sm text-ink focus:outline-none resize-y"
+                            autoFocus
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setEditingMsgId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                sendMessage({
+                                  overridePrompt: editDraft,
+                                  editMessageId: m.id,
+                                })
+                              }
+                            >
+                              Save & Resend
+                            </Button>
                           </div>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start gap-1.5 max-w-[82%]">
+                          {!isStreaming && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMsgId(m.id);
+                                setEditDraft(m.content);
+                              }}
+                              title="Edit and resend message"
+                              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted hover:text-ink hover:bg-subtle transition-opacity mt-1"
+                            >
+                              <PenLine className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <div className="rounded-xl bg-subtle px-4 py-2.5 text-[15px] text-ink leading-relaxed break-words overflow-hidden select-text">
+                            <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                            {m.attachments?.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {m.attachments.map((a, i) => (
+                                  <Badge key={i}>{a.filename}</Badge>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div key={m.id} className="group w-full min-w-0 max-w-full space-y-1.5 select-text">
@@ -830,6 +972,26 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
                                 <Copy className="w-3.5 h-3.5" /> Copy
                               </>
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportMarkdown(activeConversationTitle || "pikachu-reply", m.content)
+                            }
+                            title="Download reply as Markdown"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
+                          >
+                            <Download className="w-3.5 h-3.5" /> .md
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportPdfPrint(activeConversationTitle || "Pikachu Reply", m.content)
+                            }
+                            title="Save or print reply as PDF"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
+                          >
+                            <Printer className="w-3.5 h-3.5" /> PDF
                           </button>
                           {idx === messages.length - 1 && !isStreaming && (
                             <button
@@ -914,6 +1076,25 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               <Badge>{artifact.lang}</Badge>
             </div>
             <div className="flex items-center gap-1.5">
+              {(artifact.lang === "html" || artifact.lang === "svg") && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    setArtifactViewMode((v) => (v === "preview" ? "code" : "preview"))
+                  }
+                >
+                  {artifactViewMode === "preview" ? (
+                    <>
+                      <Code2 className="w-3.5 h-3.5" /> Code
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" /> Preview
+                    </>
+                  )}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
@@ -942,6 +1123,18 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
           <div className="flex-1 overflow-auto p-4 bg-canvas/70">
             {artifact.lang === "mermaid" ? (
               <MarkdownRenderer content={`\`\`\`mermaid\n${artifact.code}\n\`\`\``} />
+            ) : (artifact.lang === "html" || artifact.lang === "svg") &&
+              artifactViewMode === "preview" ? (
+              <iframe
+                title={artifact.title}
+                sandbox="allow-scripts"
+                srcDoc={
+                  artifact.lang === "svg"
+                    ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff;">${artifact.code}</body></html>`
+                    : artifact.code
+                }
+                className="w-full h-full min-h-[420px] rounded-lg border border-border bg-white"
+              />
             ) : (
               <pre className="text-xs font-mono text-ink leading-relaxed whitespace-pre-wrap">
                 {artifact.code}

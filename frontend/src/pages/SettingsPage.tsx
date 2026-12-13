@@ -49,6 +49,8 @@ export function SettingsPage() {
   const [rateLimitThreshold, setRateLimitThreshold] = useState("5");
   const [enforceGuard, setEnforceGuard] = useState(false);
   const [limitSaveMsg, setLimitSaveMsg] = useState("");
+  const [customInstructions, setCustomInstructions] = useState("");
+  const [instrSaveMsg, setInstrSaveMsg] = useState("");
 
   useEffect(() => {
     if (settings) {
@@ -57,6 +59,10 @@ export function SettingsPage() {
       setOllamaEnabled(settings.ollama_enabled);
       setOllamaUrl(settings.ollama_base_url);
       setOllamaModel(settings.ollama_model);
+      const prefs = settings.preferences as Record<string, unknown> | undefined;
+      if (prefs && typeof prefs.custom_instructions === "string") {
+        setCustomInstructions(prefs.custom_instructions);
+      }
     }
   }, [settings]);
 
@@ -383,6 +389,50 @@ export function SettingsPage() {
           </form>
         </Card>
       </div>
+
+      {/* Custom Instructions */}
+      <Card className="p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Custom Instructions</h2>
+          <p className="text-xs text-muted mt-0.5">
+            Personalize how Pikachu responds across every chat (your role, preferred language, tone, or exam/coding style).
+          </p>
+        </div>
+        <textarea
+          rows={3}
+          value={customInstructions}
+          onChange={(e) => setCustomInstructions(e.target.value)}
+          placeholder="Example: I'm a CSE engineering student. Give clear step-by-step answers with production-ready code and examples."
+          className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent resize-y"
+        />
+        {instrSaveMsg && (
+          <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" /> {instrSaveMsg}
+          </div>
+        )}
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={async () => {
+              setInstrSaveMsg("");
+              await apiRequest("/api/settings/provider", {
+                method: "PUT",
+                body: JSON.stringify({
+                  preferences: {
+                    ...(settings?.preferences || {}),
+                    custom_instructions: customInstructions.trim(),
+                  },
+                }),
+              });
+              setInstrSaveMsg("Custom instructions saved.");
+              queryClient.invalidateQueries({ queryKey: ["settings"] });
+            }}
+          >
+            <Save className="w-3.5 h-3.5" /> Save Instructions
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -67,6 +67,7 @@ interface LocalConversation {
   title: string;
   mode: string;
   model: string;
+  is_pinned?: boolean;
   document_ids?: number[];
   created_at: string;
   updated_at: string;
@@ -80,6 +81,7 @@ interface LocalSettings {
   ollama_base_url: string;
   ollama_model: string;
   ollama_enabled: boolean;
+  custom_instructions?: string;
 }
 
 interface LocalDoc {
@@ -264,12 +266,20 @@ export async function handleLocalApiRequest<T>(
       max_context_tokens: 16000,
       max_response_tokens: 4096,
       verified_models: DEFAULT_MODELS,
-      preferences: { theme: "dark", stream: true },
+      preferences: {
+        theme: "dark",
+        stream: true,
+        custom_instructions: s.custom_instructions || "",
+      },
     } as T;
   }
 
   if (pathname === "/api/settings/provider" && method === "PUT") {
     const s = getSettingsState();
+    const prefs =
+      bodyObj.preferences && typeof bodyObj.preferences === "object"
+        ? (bodyObj.preferences as Record<string, unknown>)
+        : null;
     const next: LocalSettings = {
       nvidia_base_url: String(bodyObj.nvidia_base_url || s.nvidia_base_url).trim(),
       nvidia_api_key:
@@ -283,6 +293,10 @@ export async function handleLocalApiRequest<T>(
         typeof bodyObj.ollama_enabled === "boolean"
           ? bodyObj.ollama_enabled
           : s.ollama_enabled,
+      custom_instructions:
+        prefs && typeof prefs.custom_instructions === "string"
+          ? prefs.custom_instructions.trim().slice(0, 2000)
+          : s.custom_instructions || "",
     };
     writeJson(LOCAL_SETTINGS_KEY, next);
     return { ok: true } as T;
@@ -358,7 +372,16 @@ export async function handleLocalApiRequest<T>(
 
   // Conversations
   if (pathname === "/api/conversations" && method === "GET") {
-    const convs = readJson<LocalConversation[]>(LOCAL_CONVS_KEY, []);
+    const qParam = (url.searchParams.get("q") || "").trim().toLowerCase();
+    let convs = readJson<LocalConversation[]>(LOCAL_CONVS_KEY, []);
+    if (qParam) {
+      convs = convs.filter(
+        (c) =>
+          c.title.toLowerCase().includes(qParam) ||
+          c.messages.some((m) => m.content.toLowerCase().includes(qParam))
+      );
+    }
+    convs = [...convs].sort((a, b) => (a.is_pinned ? 0 : 1) - (b.is_pinned ? 0 : 1));
     return convs.map(({ messages: _m, ...c }) => c) as T;
   }
 
@@ -374,11 +397,18 @@ export async function handleLocalApiRequest<T>(
     if (method === "PATCH") {
       const idx = convs.findIndex((c) => c.id === cid);
       if (idx === -1) throw new Error("Conversation not found.");
-      const newTitle = String(bodyObj.title || "").trim().slice(0, 120);
-      if (!newTitle) throw new Error("Title cannot be empty.");
-      convs[idx] = { ...convs[idx], title: newTitle, updated_at: new Date().toISOString() };
+      const updated = { ...convs[idx], updated_at: new Date().toISOString() };
+      if ("title" in bodyObj) {
+        const newTitle = String(bodyObj.title || "").trim().slice(0, 120);
+        if (!newTitle) throw new Error("Title cannot be empty.");
+        updated.title = newTitle;
+      }
+      if ("is_pinned" in bodyObj) {
+        updated.is_pinned = Boolean(bodyObj.is_pinned);
+      }
+      convs[idx] = updated;
       writeJson(LOCAL_CONVS_KEY, convs);
-      const { messages: _m, ...rest } = convs[idx];
+      const { messages: _m, ...rest } = updated;
       return rest as T;
     }
     if (method === "DELETE") {
@@ -793,6 +823,13 @@ export async function handleLocalStreamChat(
     metadata: {},
     created_at: nowIso,
   };
+  if (body.edit_message_id && conv.messages.length) {
+    const editId = Number(body.edit_message_id);
+    const idx = conv.messages.findIndex((m) => m.id === editId);
+    if (idx >= 0) {
+      conv.messages = conv.messages.slice(0, idx);
+    }
+  }
   if (!body.regenerate_last) {
     conv.messages.push(userMsg);
   } else if (conv.messages.length && conv.messages[conv.messages.length - 1].role === "assistant") {
@@ -890,6 +927,9 @@ export async function handleLocalStreamChat(
         "Provide comprehensive, advanced, well-structured, and deeply detailed explanations with clear examples, edge cases, and practical depth rather than shallow summaries. " +
         "When images are attached, carefully read and transcribe all visible text, numbers, tables, diagrams, and details accurately without guessing unreadable parts.\n\n" +
         liveClock +
+        (s.custom_instructions
+          ? `\n\nUser Custom Instructions (follow these preferences in your responses):\n${s.custom_instructions.slice(0, 2000)}`
+          : "") +
         (liveWeb ? `\n\n${liveWeb}` : "") +
         (docTextContext ? `\n\nAttached document content:\n${docTextContext}` : ""),
     },

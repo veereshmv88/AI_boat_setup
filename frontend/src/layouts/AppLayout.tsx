@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  Pin,
   Plus,
   Search,
   Settings,
@@ -46,15 +47,29 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const trimmedSearch = searchQuery.trim();
   const { data: conversations = [] } = useQuery({
-    queryKey: ["conversations", activeProjectId],
-    queryFn: () =>
-      apiRequest<Conversation[]>(
-        activeProjectId
-          ? `/api/conversations?project_id=${activeProjectId}`
-          : "/api/conversations"
-      ),
+    queryKey: ["conversations", activeProjectId, trimmedSearch],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (activeProjectId) params.set("project_id", String(activeProjectId));
+      if (trimmedSearch) params.set("q", trimmedSearch);
+      const qs = params.toString();
+      return apiRequest<Conversation[]>(qs ? `/api/conversations?${qs}` : "/api/conversations");
+    },
   });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCollapsed(false);
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const handleLogout = () => {
     clearAuth();
@@ -107,6 +122,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const handleTogglePin = async (conv: Conversation) => {
+    await apiRequest(`/api/conversations/${conv.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_pinned: !conv.is_pinned }),
+    });
+    queryClient.invalidateQueries({ queryKey: ["conversations"] });
+  };
+
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
       window.clearTimeout(longPressTimerRef.current);
@@ -121,11 +144,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }, 500);
   };
 
-  const filteredConversations = searchQuery.trim()
-    ? conversations.filter((c) =>
-        c.title.toLowerCase().includes(searchQuery.trim().toLowerCase())
-      )
-    : conversations;
+  const filteredConversations = [...conversations].sort(
+    (a, b) => (a.is_pinned ? 0 : 1) - (b.is_pinned ? 0 : 1)
+  );
 
   const sidebarContent = (isMobile = false) => {
     const isCompact = collapsed && !isMobile;
@@ -267,7 +288,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter chats..."
+                    placeholder="Search chats & messages (Ctrl+K)..."
                     autoFocus
                     className="w-full rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent"
                   />
@@ -352,8 +373,29 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         }}
                         className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
                       >
-                        <span className="w-1.5 h-1.5 rounded-full bg-muted/50 shrink-0" />
+                        <span
+                          className={cn(
+                            "w-1.5 h-1.5 rounded-full shrink-0",
+                            c.is_pinned ? "bg-accent" : "bg-muted/50"
+                          )}
+                        />
                         <span className="truncate">{c.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleTogglePin(c);
+                        }}
+                        title={c.is_pinned ? "Unpin chat" : "Pin chat"}
+                        className={cn(
+                          "p-0.5 rounded transition-opacity",
+                          c.is_pinned
+                            ? "text-accent opacity-100"
+                            : "opacity-0 group-hover:opacity-100 text-muted hover:text-ink"
+                        )}
+                      >
+                        <Pin className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
