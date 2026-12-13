@@ -23,12 +23,11 @@ import type {
   Conversation,
   DocumentItem,
   Message,
-  SettingsData,
 } from "@/types";
 import { ApprovalCard } from "@/components/ApprovalCard";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { TomMark } from "@/components/TomMark";
-import { Badge, Button, Select } from "@/components/ui";
+import { Badge, Button } from "@/components/ui";
 
 interface ActiveArtifact {
   title: string;
@@ -74,7 +73,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     return q ? Number(q) : null;
   });
   const [mode, setMode] = useState("general");
-  const [provider, setProvider] = useState<"nvidia" | "ollama">("nvidia");
+  const [provider] = useState<"nvidia" | "ollama">("nvidia");
   const [model, setModel] = useState("");
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -112,11 +111,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       setConversationId(nextId);
     }
   }, [searchParams]);
-
-  const { data: settings } = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => apiRequest<SettingsData>("/api/settings"),
-  });
 
   const { data: conversations = [] } = useQuery({
     queryKey: ["conversations"],
@@ -686,49 +680,6 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         />
 
         <div className="flex items-center gap-1.5 shrink-0 mb-0.5">
-          {projectDocs.length > 0 && (
-            <Select
-              className="text-xs bg-transparent border-transparent hover:bg-subtle rounded-lg py-1 max-w-[125px] text-muted"
-              value=""
-              onChange={(e) => {
-                const idVal = Number(e.target.value);
-                if (idVal && !selectedDocIds.includes(idVal)) {
-                  setSelectedDocIds((p) => [...p, idVal]);
-                }
-              }}
-            >
-              <option value="">+ Doc</option>
-              {projectDocs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.original_filename}
-                </option>
-              ))}
-            </Select>
-          )}
-
-          <Select
-            className="text-xs bg-transparent border-transparent hover:bg-subtle rounded-lg py-1 max-w-[165px] text-muted"
-            value={provider === "ollama" ? "ollama" : model}
-            onChange={(e) => {
-              if (e.target.value === "ollama") {
-                setProvider("ollama");
-                if (settings) setModel(settings.ollama_model);
-              } else {
-                setProvider("nvidia");
-                setModel(e.target.value);
-              }
-            }}
-          >
-            {(settings?.verified_models ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name.replace("NVIDIA ", "")}
-              </option>
-            ))}
-            {settings?.ollama_enabled && (
-              <option value="ollama">Ollama ({settings.ollama_model})</option>
-            )}
-          </Select>
-
           {isStreaming ? (
             <button
               type="button"
