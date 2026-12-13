@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Dict, List, Optional
+
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -86,6 +89,57 @@ def _generate_clean_title(raw_message: str) -> str:
         cut = cleaned[:52].rsplit(" ", 1)[0].strip()
         cleaned = cut if len(cut) >= 16 else cleaned[:52].strip()
     return cleaned or "New Chat"
+
+
+_IMAGE_GEN_RE = re.compile(
+    r"(?:create|generate|make|draw|design|render|paint|produce|sketch)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|logo|poster|banner|diagram|icon|wallpaper|sketch|cartoon|portrait)",
+    re.IGNORECASE,
+)
+
+
+def _is_image_generation_intent(prompt: str) -> bool:
+    p = (prompt or "").strip()
+    return bool(_IMAGE_GEN_RE.search(p) or re.match(r"^(?:draw|imagine|paint)\s+", p, re.IGNORECASE))
+
+
+def _build_gemini_image_prompt(messages: List[Dict[str, Any]], user_prompt: str) -> str:
+    """Include recent assistant/user context if the prompt refers to earlier content (e.g. 'this letter')."""
+    if len(messages) >= 3 and re.search(r"\b(?:this|that|above|previous|letter|content|text)\b", user_prompt, re.IGNORECASE):
+        prev_txt = str(messages[-2].get("content") or "").strip()
+        if prev_txt:
+            return f"{user_prompt}\n\nReference content to include:\n{prev_txt[:2500]}"
+    return user_prompt
+
+
+async def _generate_image_with_gemini(api_key: str, prompt: str) -> str:
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+            },
+        )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:220]}")
+    data = resp.json()
+    parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+    blocks: List[str] = []
+    for part in parts:
+        if isinstance(part, dict):
+            if part.get("text"):
+                blocks.append(str(part["text"]).strip())
+            inline = part.get("inlineData")
+            if isinstance(inline, dict) and inline.get("data"):
+                mime = inline.get("mimeType") or "image/png"
+                blocks.append(f"![Generated image](data:{mime};base64,{inline['data']})")
+    if not blocks:
+        raise RuntimeError("Gemini did not return an image. Try describing the image more clearly.")
+    return "\n\n".join(blocks)
 
 
 def _prepare_chat_turn(
@@ -249,6 +303,42 @@ async def chat_completion(
 ):
     ai_gateway.check_budget_guard(db, current_user.id)
     conv, project, messages, provider, model = _prepare_chat_turn(db, current_user, payload)
+
+    if _is_image_generation_intent(payload.message) and isinstance(messages[-1].get("content"), str):
+        settings = get_settings()
+        t0 = time.perf_counter()
+        if not settings.gemini_api_key:
+            img_content = (
+                "To generate images, please add your **Gemini API Key** in **Settings → API Keys** "
+                "(get one at https://aistudio.google.com/apikey)."
+            )
+        else:
+            try:
+                img_prompt = _build_gemini_image_prompt(messages, payload.message)
+                img_content = await _generate_image_with_gemini(settings.gemini_api_key, img_prompt)
+            except Exception as exc:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        assistant_msg = Message(
+            conversation_id=conv.id,
+            role="assistant",
+            content=img_content,
+            mode=payload.mode,
+            model="gemini-2.5-flash-image",
+            tokens_prompt=0,
+            tokens_completion=0,
+            latency_ms=latency_ms,
+            metadata_json="{}",
+        )
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(assistant_msg)
+        return {
+            "conversation_id": conv.id,
+            "message": _to_message_response(assistant_msg),
+            "approvals_created": [],
+        }
+
     try:
         res = await ai_gateway.complete_chat(messages=messages, provider=provider, model=model)
     except Exception as exc:
@@ -338,6 +428,48 @@ async def chat_stream(
 ):
     ai_gateway.check_budget_guard(db, current_user.id)
     conv, project, messages, provider, model = _prepare_chat_turn(db, current_user, payload)
+
+    if _is_image_generation_intent(payload.message) and isinstance(messages[-1].get("content"), str):
+        settings = get_settings()
+
+        async def gemini_event_generator():
+            yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conv.id, 'provider': 'gemini', 'model': 'gemini-2.5-flash-image'})}\n\n"
+            t0 = time.perf_counter()
+            if not settings.gemini_api_key:
+                img_content = (
+                    "To generate images, please add your **Gemini API Key** in **Settings → API Keys** "
+                    "(get one at https://aistudio.google.com/apikey)."
+                )
+            else:
+                try:
+                    img_prompt = _build_gemini_image_prompt(messages, payload.message)
+                    img_content = await _generate_image_with_gemini(settings.gemini_api_key, img_prompt)
+                except Exception as exc:
+                    yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+                    return
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            assistant_msg = Message(
+                conversation_id=conv.id,
+                role="assistant",
+                content=img_content,
+                mode=payload.mode,
+                model="gemini-2.5-flash-image",
+                tokens_prompt=0,
+                tokens_completion=0,
+                latency_ms=latency_ms,
+                metadata_json="{}",
+            )
+            db.add(assistant_msg)
+            db.commit()
+            db.refresh(assistant_msg)
+            yield f"data: {json.dumps({'type': 'delta', 'text': img_content})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'message_id': assistant_msg.id, 'prompt_tokens': 0, 'completion_tokens': 0, 'latency_ms': latency_ms, 'approvals_created': []})}\n\n"
+
+        return StreamingResponse(
+            gemini_event_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     async def event_generator():
         yield f"data: {json.dumps({'type': 'meta', 'conversation_id': conv.id, 'provider': provider, 'model': model})}\n\n"
