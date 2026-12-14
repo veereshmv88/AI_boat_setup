@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  Camera as CameraIcon,
   Check,
   Code2,
   Copy,
@@ -19,6 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest, streamChat } from "@/services/api";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { useAppStore } from "@/stores/authStore";
 import type {
   ApprovalItem,
@@ -113,6 +116,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const skipNextFetchRef = useRef(false);
   const userScrolledUpRef = useRef(false);
   const messagesAreaRef = useRef<HTMLDivElement | null>(null);
@@ -272,6 +276,39 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       await uploadFilesToDocuments(e.target.files);
     }
     e.target.value = "";
+  };
+
+  const handleCameraCapture = async () => {
+    if (!Capacitor.isNativePlatform()) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    try {
+      const photo = await Camera.getPhoto({
+        quality: 90,
+        allowEditing: false,
+        resultType: CameraResultType.Base64,
+        source: CameraSource.Camera,
+      });
+      if (!photo.base64String) return;
+      const fmt = (photo.format || "jpeg").toLowerCase();
+      const mime = fmt === "jpg" ? "image/jpeg" : `image/${fmt}`;
+      const binary = atob(photo.base64String);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const file = new File(
+        [bytes],
+        `camera-photo-${Date.now()}.${fmt === "jpeg" ? "jpg" : fmt}`,
+        { type: mime }
+      );
+      await uploadFilesToDocuments([file]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || "");
+      if (/cancel/i.test(msg)) return;
+      setErrorMsg(msg || "Could not capture photo from camera.");
+    }
   };
 
   const handleRemoveDocument = async (docId: number) => {
@@ -482,6 +519,14 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
         className="hidden"
         onChange={handleFileAttach}
       />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleFileAttach}
+      />
 
       {quotedContext && (
         <div className="mb-2 flex items-start justify-between gap-2 rounded-xl border border-border bg-subtle/70 px-2.5 py-1.5 text-xs">
@@ -609,14 +654,24 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       )}
 
       {/* Mobile Claude-style auto-expanding pill composer */}
-      <div className="md:hidden flex items-end gap-2">
+      <div className="md:hidden flex items-end gap-1.5">
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title="Attach PDF or image"
+          aria-label="Attach PDF or image"
           className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
         >
           <Plus className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleCameraCapture}
+          title="Take photo with camera"
+          aria-label="Take photo with camera"
+          className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
+        >
+          <CameraIcon className="w-4 h-4" />
         </button>
         <textarea
           ref={mobileInputRef}
