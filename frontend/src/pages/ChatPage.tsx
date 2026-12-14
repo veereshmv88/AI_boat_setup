@@ -11,6 +11,7 @@ import {
   Copy,
   Eye,
   FileText,
+  Image as ImageIcon,
   MessageSquare,
   PenLine,
   Plus,
@@ -112,6 +113,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   } | null>(null);
   const [quotedContext, setQuotedContext] = useState("");
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [mobileAttachMenuOpen, setMobileAttachMenuOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -201,15 +203,17 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   }, [input, messages.length]);
 
   useEffect(() => {
-    if (!selectionMenu && !inputMenu) return;
+    if (!selectionMenu && !inputMenu && !mobileAttachMenuOpen) return;
     const closeMenu = () => {
       setSelectionMenu(null);
       setInputMenu(null);
+      setMobileAttachMenuOpen(false);
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelectionMenu(null);
         setInputMenu(null);
+        setMobileAttachMenuOpen(false);
       }
     };
     window.addEventListener("click", closeMenu);
@@ -218,7 +222,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       window.removeEventListener("click", closeMenu);
       window.removeEventListener("keydown", handleKey);
     };
-  }, [selectionMenu, inputMenu]);
+  }, [selectionMenu, inputMenu, mobileAttachMenuOpen]);
 
   const uploadFilesToDocuments = async (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
@@ -763,24 +767,48 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
       )}
 
       {/* Mobile Claude-style auto-expanding pill composer */}
-      <div className="md:hidden flex items-end gap-1.5">
+      <div className="md:hidden relative flex items-end gap-2">
+        {mobileAttachMenuOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-12 left-0 z-30 w-48 rounded-2xl border border-border bg-surface shadow-lg p-1.5 space-y-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMobileAttachMenuOpen(false);
+                void handleCameraCapture();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-ink hover:bg-subtle transition-colors text-left"
+            >
+              <CameraIcon className="w-4 h-4 text-muted" />
+              <span>Camera</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileAttachMenuOpen(false);
+                fileInputRef.current?.click();
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-ink hover:bg-subtle transition-colors text-left"
+            >
+              <ImageIcon className="w-4 h-4 text-muted" />
+              <span>Photos &amp; Files</span>
+            </button>
+          </div>
+        )}
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
-          title="Attach PDF or image"
-          aria-label="Attach PDF or image"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMobileAttachMenuOpen((v) => !v);
+          }}
+          title="Add photo, camera, or file"
+          aria-label="Add photo, camera, or file"
+          aria-expanded={mobileAttachMenuOpen}
           className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
         >
           <Plus className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={handleCameraCapture}
-          title="Take photo with camera"
-          aria-label="Take photo with camera"
-          className="w-9 h-9 rounded-full bg-subtle/80 flex items-center justify-center text-ink hover:bg-subtle shrink-0"
-        >
-          <CameraIcon className="w-4 h-4" />
         </button>
         <textarea
           ref={mobileInputRef}
