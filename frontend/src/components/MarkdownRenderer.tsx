@@ -1,5 +1,5 @@
 import { AlertCircle, Check, Copy, Download, Eye, Maximize2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -345,7 +345,7 @@ function ChecklistCheckbox({
   );
 }
 
-export function MarkdownRenderer({
+export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
   onOpenArtifact,
 }: {
@@ -468,4 +468,4 @@ export function MarkdownRenderer({
       </ReactMarkdown>
     </div>
   );
-}
+});

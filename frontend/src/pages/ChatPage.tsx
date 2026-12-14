@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -185,12 +185,19 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
   }, [messages, streamingContent, isStreaming]);
 
   useEffect(() => {
-    for (const el of [mobileInputRef.current, desktopInputRef.current]) {
-      if (!el) continue;
-      el.style.height = "auto";
-      const nextH = Math.min(el.scrollHeight, 220);
-      if (nextH > 0) el.style.height = `${nextH}px`;
-    }
+    const raf = window.requestAnimationFrame(() => {
+      for (const el of [mobileInputRef.current, desktopInputRef.current]) {
+        if (!el || el.offsetParent === null) continue;
+        if (!input) {
+          el.style.height = "";
+          continue;
+        }
+        el.style.height = "auto";
+        const nextH = Math.min(el.scrollHeight, 220);
+        if (nextH > 0) el.style.height = `${nextH}px`;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [input, messages.length]);
 
   useEffect(() => {
@@ -465,9 +472,111 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
     setTimeout(() => setCopiedId(null), 1500);
   };
 
-  const openArtifact = (title: string, lang: string, code: string) => {
+  const openArtifact = useCallback((title: string, lang: string, code: string) => {
     setArtifact({ title, lang, code });
-  };
+  }, []);
+
+  const renderedMessages = useMemo(
+    () =>
+      messages.map((m, idx) =>
+        m.role === "user" ? (
+          <div key={m.id} className="group flex justify-end w-full">
+            {editingMsgId === m.id ? (
+              <div className="w-full max-w-[85%] rounded-xl border border-accent bg-surface p-3 space-y-2">
+                <textarea
+                  rows={3}
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  className="w-full bg-transparent text-sm text-ink focus:outline-none resize-y"
+                  autoFocus
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingMsgId(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      sendMessage({
+                        overridePrompt: editDraft,
+                        editMessageId: m.id,
+                      })
+                    }
+                  >
+                    Save & Resend
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-1.5 max-w-[82%]">
+                {!isStreaming && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMsgId(m.id);
+                      setEditDraft(m.content);
+                    }}
+                    title="Edit and resend message"
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted hover:text-ink hover:bg-subtle transition-opacity mt-1"
+                  >
+                    <PenLine className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <div className="rounded-xl bg-subtle px-4 py-2.5 text-[16.5px] text-ink leading-relaxed break-words overflow-hidden select-text">
+                  <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                  {m.attachments?.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {m.attachments.map((a, i) => (
+                        <Badge key={i}>{a.filename}</Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div key={m.id} className="group w-full min-w-0 max-w-full space-y-1.5 select-text">
+            <MarkdownRenderer
+              content={m.content || "(Empty response)"}
+              onOpenArtifact={openArtifact}
+            />
+
+            <div className="flex items-center gap-2 pt-1 opacity-75 group-hover:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={() => handleCopyMessage(m)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
+              >
+                {copiedId === m.id ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-accent" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> Copy
+                  </>
+                )}
+              </button>
+              {idx === messages.length - 1 && !isStreaming && (
+                <button
+                  type="button"
+                  onClick={() => sendMessage({ regenerate: true })}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Retry
+                </button>
+              )}
+            </div>
+          </div>
+        )
+      ),
+    [messages, editingMsgId, editDraft, isStreaming, copiedId, openArtifact]
+  );
 
   const firstName = (user?.full_name || user?.username || "Engineer").split(" ")[0];
   const isEmptyState = messages.length === 0 && !isStreaming;
@@ -875,103 +984,7 @@ export function ChatPage({ forcedProjectId }: { forcedProjectId?: number }) {
               className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 md:px-6 py-4 md:py-6 relative select-text"
             >
               <div className="w-full max-w-[740px] mx-auto space-y-6 select-text">
-                {messages.map((m, idx) =>
-                  m.role === "user" ? (
-                    <div key={m.id} className="group flex justify-end w-full">
-                      {editingMsgId === m.id ? (
-                        <div className="w-full max-w-[85%] rounded-xl border border-accent bg-surface p-3 space-y-2">
-                          <textarea
-                            rows={3}
-                            value={editDraft}
-                            onChange={(e) => setEditDraft(e.target.value)}
-                            className="w-full bg-transparent text-sm text-ink focus:outline-none resize-y"
-                            autoFocus
-                          />
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setEditingMsgId(null)}
-                            >
-                              Cancel
-                            </Button>
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                sendMessage({
-                                  overridePrompt: editDraft,
-                                  editMessageId: m.id,
-                                })
-                              }
-                            >
-                              Save & Resend
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-start gap-1.5 max-w-[82%]">
-                          {!isStreaming && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingMsgId(m.id);
-                                setEditDraft(m.content);
-                              }}
-                              title="Edit and resend message"
-                              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-muted hover:text-ink hover:bg-subtle transition-opacity mt-1"
-                            >
-                              <PenLine className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <div className="rounded-xl bg-subtle px-4 py-2.5 text-[16.5px] text-ink leading-relaxed break-words overflow-hidden select-text">
-                            <div className="whitespace-pre-wrap break-words">{m.content}</div>
-                            {m.attachments?.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-1">
-                                {m.attachments.map((a, i) => (
-                                  <Badge key={i}>{a.filename}</Badge>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div key={m.id} className="group w-full min-w-0 max-w-full space-y-1.5 select-text">
-                      <MarkdownRenderer
-                        content={m.content || "(Empty response)"}
-                        onOpenArtifact={openArtifact}
-                      />
-
-                      <div className="flex items-center gap-2 pt-1 opacity-75 group-hover:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyMessage(m)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
-                          >
-                            {copiedId === m.id ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-accent" /> Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" /> Copy
-                              </>
-                            )}
-                          </button>
-                          {idx === messages.length - 1 && !isStreaming && (
-                            <button
-                              type="button"
-                              onClick={() => sendMessage({ regenerate: true })}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted hover:bg-subtle hover:text-ink"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" /> Retry
-                            </button>
-                          )}
-                        </div>
-                    </div>
-                  )
-                )}
+                {renderedMessages}
 
                 {isStreaming && (
                   <div className="w-full min-w-0 space-y-2">
