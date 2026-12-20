@@ -71,24 +71,36 @@ def main() -> None:
     port = DESKTOP_PORT
     server: uvicorn.Server | None = None
 
-    if not _is_pikachu_running(port):
-        if not _is_port_free(port):
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.bind(("127.0.0.1", 0))
-                port = int(s.getsockname()[1])
+    if _is_pikachu_running(port):
+        if sys.platform == "win32":
+            try:
+                user32 = ctypes.windll.user32
+                hwnd = user32.FindWindowW(None, "Pikachu")
+                if hwnd:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    user32.SetForegroundWindow(hwnd)
+                    return
+            except Exception:
+                pass
+        return
 
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app,
-                host="127.0.0.1",
-                port=port,
-                log_level="warning",
-                access_log=False,
-            )
+    if not _is_port_free(port):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = int(s.getsockname()[1])
+
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            access_log=False,
         )
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        _wait_for_server(f"http://127.0.0.1:{port}/api/health")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    _wait_for_server(f"http://127.0.0.1:{port}/api/health")
 
     profile_dir = DATA_DIR / "desktop_profile"
     profile_dir.mkdir(parents=True, exist_ok=True)

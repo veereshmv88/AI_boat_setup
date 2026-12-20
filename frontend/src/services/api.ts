@@ -64,8 +64,21 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const resp = await fetch(resolveApiUrl(path), { ...options, headers });
-  if (resp.status === 401) {
+  let resp: Response;
+  try {
+    resp = await fetch(resolveApiUrl(path), { ...options, headers });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new ApiError(
+        "Cannot connect to the Pikachu server. If you set a Custom Server URL, clear it or restart the Pikachu app.",
+        0
+      );
+    }
+    throw err;
+  }
+  const isAuthEndpoint =
+    path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register");
+  if (resp.status === 401 && !isAuthEndpoint) {
     useAppStore.getState().clearAuth();
   }
   if (resp.status === 204) {
@@ -119,15 +132,26 @@ export async function streamChat(
     return handleLocalStreamChat(body, onEvent, signal);
   }
   const token = useAppStore.getState().token;
-  const resp = await fetch(resolveApiUrl("/api/chat/stream"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify(body),
-    signal,
-  });
+  let resp: Response;
+  try {
+    resp = await fetch(resolveApiUrl("/api/chat/stream"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new ApiError(
+        "Cannot connect to the Pikachu server. Please restart the Pikachu app or check your Server URL.",
+        0
+      );
+    }
+    throw err;
+  }
 
   if (!resp.ok || !resp.body) {
     const errText = await resp.text();

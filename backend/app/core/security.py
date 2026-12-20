@@ -36,15 +36,13 @@ def verify_password(password: str, hashed_password: str) -> bool:
 def create_access_token(user_id: int, username: str, expires_delta: Optional[timedelta] = None) -> str:
     """Generate a signed JWT access token."""
     settings = get_settings()
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
-    )
     payload = {
         "sub": str(user_id),
         "username": username,
-        "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    if expires_delta is not None:
+        payload["exp"] = datetime.now(timezone.utc) + expires_delta
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
@@ -52,12 +50,12 @@ def decode_access_token(token: str) -> dict:
     """Decode and validate a JWT access token."""
     settings = get_settings()
     try:
-        return jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
-    except jwt.ExpiredSignatureError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session token expired. Please sign in again.",
-        ) from exc
+        return jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[ALGORITHM],
+            options={"verify_exp": False},
+        )
     except jwt.InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

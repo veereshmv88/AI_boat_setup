@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     frontend_url: str = Field(default="http://localhost:3000")
 
     secret_key: str = Field(default="hackathon-ai-change-me-in-production-env")
-    access_token_expire_minutes: int = Field(default=525600)
+    access_token_expire_minutes: int = Field(default=5256000)
 
     database_url: str = Field(default=f"sqlite:///{(DB_DIR / 'hackathon_ai.db').as_posix()}")
 
